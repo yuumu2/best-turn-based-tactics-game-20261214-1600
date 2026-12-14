@@ -15,7 +15,7 @@ Locked 2026-12-15 by Mei after the Antigravity critique round (DESIGN_AGY_CRITIQ
 ## Resonance Echo — ONE unified rule (critique MUST 1)
 - Trigger: a SHUNT (either direction, either team) whose shunted unit SURVIVES its landing resolution (slide, Crash, or Intercept). If the shunted unit dies, no Echo.
 - Target: the token at D+1 (landing Beat + 1); if D+1 is empty or off-rail, the token at D-1; if both empty, no Echo. (Deterministic tie-break: D+1 first.)
-- Effect: if the target token is an ENEMY of the shunted unit's team, it takes +4 TRUE damage (Echo bucket in the ledger). If it is an ALLY of the shunted unit, it takes Jammed (-2 MV) instead of damage. The shunted unit itself is never its own Echo target; the Crash occupant that bumped away from D is checked at its NEW Beat (so a bump to D+1 can be the Echo target).
+- Effect: the resonance hurts the shunted unit's OWN side: if the target token is on the SAME team as the shunted unit, it takes +4 TRUE damage (Echo bucket in the ledger). If it is on the OPPOSING team, it takes Jammed (-2 MV) instead of damage. (Sheet 1 check: Pyre and Chime-Acolyte are both enemies, so the Acolyte takes the -4.) The shunted unit itself is never its own Echo target; the Crash occupant that bumped away from D is checked at its NEW Beat (so a bump to D+1 can be the Echo target).
 - Forecast: Echo is a SEPARATE closed clause, never inside the main damage sum: "| ECHO B8 <UNIT> -4 TRUE (15 -> 11 HP)" or "| ECHO: NONE".
 - Echo events count inside the "Crashes, Intercepts & Echoes x50" score category.
 - New relics (exact specs; none is held in any staged sheet, so no staged forecast changes): Echo Chamber — your Echoes deal 6 instead of 4. Rail Grease — your SHUNTs gain +1 distance. Twin Clapper — the first Crash each round deals +3 extra true damage to the occupant.
@@ -44,4 +44,4 @@ index.html, styles.css; src/config.js; src/data/{classes,enemies,maps,relics}.js
 - timeline.js reproduces staged Beats for sheets 1-2 under the team-alternating SPD interleave rule.
 - Sheet-1 forecast string equals the pinned closed string above (computed, not typed).
 - Sheet-4 identities hold exactly: 51+36+15+8+6 = 116 = 101+7+8; 85-15+6 = 76; score components sum to 1,305; chase gap 145.
-- Echo rule unit checks: D+1 priority, D-1 fallback, no Echo on lethal shunt, ally target takes Jammed not damage.
+- Echo rule unit checks: D+1 priority, D-1 fallback, no Echo on lethal shunt, same-team target takes the +4 damage, opposing-team target takes Jammed not damage. Sheet-1 staging uses the real Map 3 teams (Pyre and Acolyte both enemies) — no team-swapped test fixtures.

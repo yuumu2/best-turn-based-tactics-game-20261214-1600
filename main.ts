@@ -1,18 +1,9 @@
-// A working best-game-01 entry (Node 22, standard library only): the game is this directory's
-// game/ folder, plain static files a desktop browser loads offline (game/index.html and its ES
-// modules, no library and no network request), and the program hands it in. It copies game/ and
-// screenshots/ from beside this file to /output and writes /output/dossier.json, the summary the
-// judge reads, with the vendored make.fun library. A starting point, not a winner: Block Dodger, a
-// plain 2D canvas game where a paddle dodges falling blocks and catches coins, with a title screen,
-// score, lives and levels, game over and restart, flat colours and no sound. Build your own game
-// (any genre, any library you vendor under game/, or none), put your 3 or 4 PNG or JPEG screenshots
-// in screenshots/ (the first by name is the cover) and run it.
-//
-// Serve it locally with `node serve.ts`, then open http://localhost:8080.
-// Outside the grader's container, MAKEFUN_OUTPUT_DIR stands in for /output:
-//   mkdir -p out && MAKEFUN_OUTPUT_DIR=out node main.ts
+// BELLSTRIKE R2 — Tactics on both a tile grid and a 12-Beat initiative rail.
+// Shunt enemy tokens into Crashes or Ally Intercepts, then watch Resonance Echo
+// damage a neighboring token on the shunted unit's side or Jam the opposing side.
+// The kit bundles the offline game and four verified screenshots into a dossier.
 
-import { cpSync, existsSync, mkdirSync, writeFileSync } from 'node:fs';
+import { cpSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { closeSync, lstatSync, openSync, readdirSync, readSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -22,10 +13,41 @@ import { DOSSIER_MAX_BYTES, DOSSIER_MAX_IMAGES, DossierError, GAME_PATH_MAX_BYTE
 const here = fileURLToPath(new URL('.', import.meta.url));
 const out = process.env.MAKEFUN_OUTPUT_DIR ?? '/output';
 
+const requiredShots = ['1-battle.png', '2-move.png', '3-briefing.png', '4-victory.png'];
+const manifest: unknown = JSON.parse(readFileSync(join(here, 'shots.json'), 'utf8'));
+const shotNames = Array.isArray(manifest) ? manifest.map((entry) => entry?.name) : [];
+if (shotNames.length !== requiredShots.length || !requiredShots.every((name) => shotNames.includes(name))) {
+  throw new Error(`shots.json must list exactly: ${requiredShots.join(', ')}`);
+}
+
+const pngSignature = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
+const sourceShots = join(here, 'screenshots');
+for (const name of requiredShots) {
+  const path = join(sourceShots, name);
+  if (!lstatSync(path).isFile()) throw new Error(`screenshots/${name} must be a regular file`);
+  // Signature followed by the complete 13-byte IHDR chunk and its checksum.
+  const header = Buffer.alloc(33);
+  const fd = openSync(path, 'r');
+  try {
+    if (readSync(fd, header, 0, header.length, 0) !== header.length ||
+      !header.subarray(0, 8).equals(pngSignature) || header.readUInt32BE(8) !== 13 ||
+      header.toString('ascii', 12, 16) !== 'IHDR') {
+      throw new Error(`screenshots/${name} must be a PNG with an IHDR header`);
+    }
+    const width = header.readUInt32BE(16);
+    const height = header.readUInt32BE(20);
+    if (width !== 1280 || height !== 720) {
+      throw new Error(`screenshots/${name} is ${width}×${height}; expected 1280×720`);
+    }
+  } finally {
+    closeSync(fd);
+  }
+}
+
 mkdirSync(out, { recursive: true });
 cpSync(join(here, 'game'), join(out, 'game'), { recursive: true });
 mkdirSync(join(out, 'screenshots'), { recursive: true });
-if (existsSync(join(here, 'screenshots'))) cpSync(join(here, 'screenshots'), join(out, 'screenshots'), { recursive: true });
+for (const name of requiredShots) cpSync(join(sourceShots, name), join(out, 'screenshots', name));
 
 // The scorer's own caps (reference/gate.json): only text_max_bytes shapes the bytes; the others refuse an entry the
 // scorer would refuse (more than 4 screenshots or one over 256 KiB; more than 993 files in game/ or 48 MiB of game
