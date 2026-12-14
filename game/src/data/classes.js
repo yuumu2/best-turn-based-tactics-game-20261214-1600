@@ -46,7 +46,8 @@ export const CLASSES = [
       variant(2, "advance-dial", "Advance Dial", 0, 1, 4, "arcane", 1, 0, 2, "Shunt one ally and grant them Guarded."),
       variant(3, "reset-spring", "Reset Spring", 0, 1, 3, "arcane", 0, 0, 3, "Heal one ally for 8 HP and clear Jammed."),
     ]),
-  hero("bombardier", "Bombardier", "Bram Kettle", 20, 3, 5, 2, "arc-shell", "Arc Shell",
+  // Bombardier leads the Map 5 squad ahead of the Hound's SPD 12.
+  hero("bombardier", "Bombardier", "Bram Kettle", 20, 3, 13, 2, "arc-shell", "Arc Shell",
     "Attacks lob over pillars and ignore Half Cover.", [
       active(1, "brass-mortar", "Brass Mortar", 8, 2, 4, "arcane", 0, 0, 0, "Lob a shell that splashes adjacent tiles for 4 damage."),
       active(2, "concussion-bell", "Concussion Bell", 7, 2, 4, "arcane", 1, 0, 2, "Strike in a five-tile cross and apply Burn."),
@@ -74,7 +75,7 @@ export const CLASSES = [
     "Entering a Sunken Canal tile costs 1 MV.", [
       active(1, "waymark-dart", "Waymark Dart", 7, 2, 4, "ranged", 0, 0, 0, "Shoot one enemy."),
       active(2, "tide-line", "Tide Line", 8, 2, 4, "ranged", 2, 0, 2, "Apply Jammed if the enemy stands on H0."),
-      active(3, "survey-step", "Survey Step", 0, 1, 3, "arcane", 0, 0, 3, "Move to an empty passable tile in range and gain Guarded."),
+      active(3, "survey-step", "Survey Step", 0, 1, 3, "arcane", 0, 0, 3, "Move to an empty passable tile in range, gain Guarded, and gain +10 HIT on your next attack."),
       variant(2, "bank-shot", "Bank Shot", 6, 2, 4, "ranged", 1, 1, 2, "Knock one enemy back one tile."),
       variant(3, "trail-signal", "Trail Signal", 0, 1, 3, "arcane", -1, 0, 3, "Rewind one ally and clear Pinned from them."),
     ]),

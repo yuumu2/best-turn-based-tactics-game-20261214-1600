@@ -123,8 +123,9 @@ export function drawRail(ctx, view) {
     const name = unit?.name === "Arch-Horologer Vesper" ? "Vesper" : unit?.name;
     label(ctx, name ?? (token?.anchor ? "Anchor" : "Open"), x, 72, { size: 11, weight: 700, color, align: "center" });
     if (unit && !events.some(event => event.beat === beat)) {
-      label(ctx, "SPD " + unit.spd + (bodies.length > 1 ? "  ×" + bodies.length : ""), x, 86,
-        { size: 11, color: palette.muted, align: "center" });
+      const fixed = token.homeBeat === unit.anchoredBeat && !unit.anchorReleased;
+      label(ctx, fixed ? "ANCHORED" : "SPD " + unit.spd + (bodies.length > 1 ? "  ×" + bodies.length : ""),
+        x, 86, { size: 11, color: fixed ? palette.gold : palette.muted, align: "center" });
     }
   }
   for (const event of events) {
@@ -158,22 +159,19 @@ function drawBriefing(ctx, view, x, y, w) {
   const { state } = view;
   const deployed = new Set(state.units.filter(unit => unit.team === "ally").map(unit => unit.archetype));
   const alt = view.loadoutVariants ?? {};
-  label(ctx, "SQUAD · " + deployed.size + " DEPLOYED", x + 16, y + 66,
+  label(ctx, "SQUAD · " + deployed.size + " DEPLOYED · ALT SLOTS 2 / 3", x + 16, y + 66,
     { size: 13, weight: 750, color: palette.gold });
   CLASSES.forEach((hero, i) => {
     const left = x + 15 + (i % 4) * 101;
     const top = y + 77 + Math.floor(i / 4) * 92;
     const active = deployed.has(hero.id);
-    const selected = byAbility.get(alt[hero.id] ?? LOADOUT[hero.id].variants[0]?.id);
     panel(ctx, left, top, 96, 87, palette.card, active ? palette.gold : palette.border);
     drawUnit(ctx, hero.id, left + 48, top + 24, 35);
     if (active) label(ctx, "✓", left + 88, top + 16, { size: 13, align: "right", color: palette.gold });
     label(ctx, hero.name, left + 48, top + 52, { size: 12, weight: 750, align: "center" });
-    if (selected) {
-      ctx.font = "500 11px system-ui, sans-serif";
-      wrap(ctx, "ALT: " + selected.name, 90).forEach((line, index) =>
-        label(ctx, line, left + 48, top + 67 + 12 * index, { size: 11, align: "center", color: palette.muted }));
-    }
+    LOADOUT[hero.id].variants.forEach(({ id, replacesSlot }, index) =>
+      label(ctx, byAbility.get(id).name, left + 48, top + 68 + 14 * index, { size: 11, align: "center",
+        color: alt[hero.id]?.[replacesSlot] === id ? palette.gold : palette.muted }));
   });
   label(ctx, "MAP " + state.map.id + ": " + state.map.name.toUpperCase(), x + 16, y + 277,
     { size: 12, weight: 800, color: palette.gold });
@@ -195,8 +193,7 @@ function drawBriefing(ctx, view, x, y, w) {
     { size: 13, weight: 800, align: "center", color: palette.gold });
 }
 
-/** Optional skills contains the selected unit's three equipped ability objects.
- * BRIEFING phase accepts loadoutVariants as a class id → variant id object. */
+/** BRIEFING accepts loadoutVariants keyed by class id and then slot. */
 export function drawInspector(ctx, view) {
   const { state } = view;
   const { x, y, w, h } = inspector;
@@ -217,7 +214,7 @@ export function drawInspector(ctx, view) {
     label(ctx, unit.name.toUpperCase() + "   •   HP " + unit.hp + "/" + unit.maxHp +
       "   •   MV " + unit.mv + "   •   SPD " + unit.spd + "   •   ARM " + unit.arm,
     x + 86, y + 91, { size: 11, color: palette.muted });
-    const defaults = Object.values(LOADOUT[unit.archetype]?.slots ?? {}).map(id => byAbility.get(id));
+    const defaults = unit.skills ?? Object.values(LOADOUT[unit.archetype]?.slots ?? {}).map(id => byAbility.get(id));
     for (const [i, ability] of (view.skills ?? defaults).slice(0, 3).entries()) {
       const row = y + 105 + i * 55;
       const active = view.ability?.id === ability.id;
@@ -287,7 +284,14 @@ export function drawFooter(ctx, view) {
     (view.phase ?? "BATTLE").toUpperCase() + " | " + living("ally") + " ALLIES · " + living("enemy") + " ENEMIES";
   ctx.save();
   panel(ctx, 0, 689, CANVAS_WIDTH, 31, "#151c25");
-  label(ctx, census + " | " + status + (view.hotkeys ? " | " + view.hotkeys : ""), 20, 708,
-    { size: 11, weight: 750, color: palette.text });
+  const summary = census + " | " + status;
+  const keys = view.hotkeys ? " | " + view.hotkeys : "";
+  const style = { size: 11, weight: 750, color: palette.text };
+  ctx.font = "750 11px system-ui, sans-serif";
+  if (ctx.measureText(summary + keys).width <= CANVAS_WIDTH - 40) label(ctx, summary + keys, 20, 708, style);
+  else {
+    label(ctx, summary, 20, 702, style);
+    label(ctx, keys.trimStart(), 20, 715, style);
+  }
   ctx.restore();
 }

@@ -31,25 +31,40 @@ export function movementBudget(unit) {
   return Math.max(0, unit.mv + (unit.roundMovementBonus ?? 0) - (unit.statuses?.Jammed ? 2 : 0));
 }
 
-// Weighted breadth-first search with one queue per movement cost.
+// Keep routes that spent the Canal Compass discount separate from routes that still have it.
+// On a cost tie, prefer the route that leaves the discount available.
 export function reachable(grid, unit, units = [], budget = movementBudget(unit)) {
   const occupied = new Set(units.filter(other => other.hp > 0 && other.id !== unit.id).map(tileKey));
   const costs = new Map([[tileKey(unit), 0]]);
+  const canalEntries = new Set();
+  const routeKey = (point, used) => tileKey(point) * 2 + Number(used);
+  const visited = new Map([[routeKey(unit, false), 0]]);
   const queues = Array.from({ length: budget + 1 }, () => []);
-  queues[0].push(unit);
+  queues[0].push({ point: unit, used: false });
   for (let cost = 0; cost <= budget; cost++) {
-    for (const point of queues[cost]) {
-      if (costs.get(tileKey(point)) !== cost) continue;
+    for (const { point, used } of queues[cost]) {
+      if (visited.get(routeKey(point, used)) !== cost) continue;
       for (const next of neighbors(point)) {
         const key = tileKey(next);
-        const total = cost + movementCost(tileAt(grid, next), unit);
-        if (!occupied.has(key) && total <= budget && total < (costs.get(key) ?? Infinity)) {
-          costs.set(key, total);
-          queues[total].push(next);
+        const terrain = tileAt(grid, next);
+        const discount = unit.canalCompassReady && !used && terrain.type === "canal";
+        const nextUsed = used || Boolean(discount);
+        const total = cost + (discount ? 1 : movementCost(terrain, unit));
+        const route = routeKey(next, nextUsed);
+        if (!occupied.has(key) && total <= budget && total < (visited.get(route) ?? Infinity)) {
+          visited.set(route, total);
+          queues[total].push({ point: next, used: nextUsed });
+          const best = costs.get(key) ?? Infinity;
+          if (total < best || (total === best && !nextUsed)) {
+            costs.set(key, total);
+            if (nextUsed) canalEntries.add(key);
+            else canalEntries.delete(key);
+          }
         }
       }
     }
   }
+  costs.canalEntries = canalEntries;
   return costs;
 }
 

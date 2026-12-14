@@ -30,7 +30,10 @@ export function slotRound(units) {
   }
   let team = Number(teams[1].length > 0 && (!teams[0].length || teams[1][0].unit.spd > teams[0][0].unit.spd));
   for (let beat = 1; beat <= BEATS; beat++) {
-    if (track[beat]) continue;
+    if (track[beat]) {
+      team = track[beat].team === "ally" ? 1 : 0;
+      continue;
+    }
     const entry = teams[team].shift() ?? teams[1 - team].shift();
     if (!entry) break;
     track[beat] = entry.token;
@@ -46,22 +49,22 @@ export function placeAnchor(state, beat, team = "ally") {
   return true;
 }
 
-function clockout(state, token) {
+function clockout(state, token, score = true, actor) {
   for (const unit of members(state, token)) {
-    if (token.team === "enemy") applyDamage(state, unit, 6, "Clockout");
+    if (token.team === "enemy") applyDamage(state, unit, 6, "Clockout", { score, actor });
     unit.forfeited = true;
-    breakIntent(state, unit, token.homeBeat);
+    breakIntent(state, unit, token.homeBeat, score, actor);
   }
 }
 
 const anchored = (state, token) => token?.anchor || (token?.homeBeat === 8 &&
   members(state, token).some(unit => unit.archetype === "vesper" && !unit.anchorReleased));
 
-function stagger(state, token) {
+function stagger(state, token, score = true, actor) {
   for (const unit of members(state, token)) {
     applyStatus(unit, "Staggered");
     if (unit.archetype === "vesper" && token.homeBeat === 2) unit.anchorReleased = true;
-    breakIntent(state, unit, token.homeBeat);
+    breakIntent(state, unit, token.homeBeat, score, actor);
   }
 }
 
@@ -72,9 +75,9 @@ function placeAfterChain(state, token, beat) {
   else state.track[beat] = token;
 }
 
-function land(state, token, beat, context, depth = 0) {
+function land(state, token, beat, context, depth = 0, origin = context.from) {
   if (beat > BEATS) {
-    clockout(state, token);
+    clockout(state, token, true, context.actor);
     return "CLOCKOUT";
   }
   const occupant = at(state, beat);
@@ -85,40 +88,54 @@ function land(state, token, beat, context, depth = 0) {
   const mover = token.homeBeat === 2 && members(state, token)[0];
   if (occupant.homeBeat === 8 && mover?.archetype === "vesper" && occupant.unitIds.includes(mover.id)) {
     state.ledger.railEvents++;
-    applyDamage(state, mover, mover.selfCrashDamage ?? 10, "Crash");
+    applyDamage(state, mover, mover.selfCrashDamage ?? 10, "Crash", { actor: context.actor });
     state.track[context.from] = alive(state, token) ? token : null;
     return "SELF-CRASH";
   }
   const mimic = token.team === "enemy" && members(state, occupant).find(unit => unit.mimicPassive);
+  if (occupant.team === token.team && !mimic) {
+    // Friendly collisions stop on the last free Beat before the teammate, with no damage or Jammed.
+    const step = Math.sign(origin - beat);
+    for (let previous = beat + step; step && previous !== origin + step; previous += step) {
+      if (!at(state, previous)) {
+        state.track[previous] = token;
+        return "FRIENDLY STOP";
+      }
+    }
+    placeAfterChain(state, token, beat + 1);
+    return "FRIENDLY STOP";
+  }
   if (occupant.team === context.actorTeam || mimic) {
     state.ledger.railEvents++;
     const resonator = !mimic && context.actorTeam === "ally" && hasRelic(state, "chime-resonator");
     for (const unit of mimic ? [mimic] : members(state, token)) {
-      applyDamage(state, unit, resonator ? 7 : 5, "Intercept", { beat: mimic ? occupant.homeBeat : token.homeBeat });
+      applyDamage(state, unit, resonator ? 7 : 5, "Intercept", {
+        beat: mimic ? occupant.homeBeat : token.homeBeat, actor: context.actor,
+      });
     }
-    if (resonator) for (const unit of members(state, occupant)) applyStatus(unit, "Guarded");
+    if (resonator) for (const unit of members(state, occupant)) applyStatus(unit, "Guarded", state);
     if (mimic) {
       mimic.mimicPassive = null;
       context.mimicBroken = true;
     }
-    if (alive(state, token)) land(state, token, beat + 1, context, depth);
+    if (alive(state, token)) land(state, token, beat + 1, context, depth, origin);
     return "INTERCEPT";
   }
   state.ledger.railEvents++;
   const held = context.actorTeam === "ally";
   const extra = held && !state.twinClapperUsed && hasRelic(state, "twin-clapper") ? 3 : 0;
   const crashDamage = held && hasRelic(state, "brass-escapement") ? 8 : 6;
-  state.twinClapperUsed = true;
-  stagger(state, occupant);
-  for (const unit of members(state, token)) applyDamage(state, unit, crashDamage, "Crash", { beat: token.homeBeat });
+  if (extra) state.twinClapperUsed = true;
+  stagger(state, occupant, true, context.actor);
+  for (const unit of members(state, token)) applyDamage(state, unit, crashDamage, "Crash", { beat: token.homeBeat, actor: context.actor });
   for (const unit of members(state, occupant)) {
-    applyDamage(state, unit, crashDamage + extra, "Crash", { beat: occupant.homeBeat });
+    applyDamage(state, unit, crashDamage + extra, "Crash", { beat: occupant.homeBeat, actor: context.actor });
     if (unit.archetype === "rustward") unit.arm = 0;
   }
   if (!anchored(state, occupant) || !alive(state, occupant)) {
     state.track[beat] = alive(state, token) ? token : null;
     if (alive(state, occupant)) {
-      if (depth < 2) land(state, occupant, beat + 1, context, depth + 1);
+      if (depth < 2) land(state, occupant, beat + 1, context, depth + 1, beat);
       else placeAfterChain(state, occupant, beat + 1);
     }
   } else {
@@ -127,17 +144,17 @@ function land(state, token, beat, context, depth = 0) {
   return "CRASH";
 }
 
-function resonanceEcho(state, token, landing, actorTeam) {
+function resonanceEcho(state, token, landing, actorTeam, actor) {
   const beat = [landing + 1, landing - 1].find(index => {
     const candidate = at(state, index);
-    return candidate && candidate !== token && !candidate.unitIds.some(id => token.unitIds.includes(id));
+    return candidate && !candidate.anchor && candidate !== token && !candidate.unitIds.some(id => token.unitIds.includes(id));
   });
   const target = at(state, beat);
   if (!target) return null;
   const damage = target.team !== token.team ? 0 : actorTeam === "ally" && hasRelic(state, "echo-chamber") ? 6 : 4;
   const hits = members(state, target).map(unit => {
     const before = unit.hp;
-    if (damage) applyDamage(state, unit, damage, "Echo", { beat: target.homeBeat });
+    if (damage) applyDamage(state, unit, damage, "Echo", { beat: target.homeBeat, actor });
     else applyStatus(unit, "Jammed");
     return { id: unit.id, name: unit.name, before, after: unit.hp };
   });
@@ -156,29 +173,24 @@ export function shunt(state, unit, amount, options = {}) {
   if (shift <= 0) return null;
   const raw = from + Math.sign(amount) * shift;
   const to = Math.max(1, raw);
-  const context = { from, to, actorTeam, mimicBroken: false };
+  const context = { from, to, actorTeam, actor: options.actor, mimicBroken: false };
   const occupant = at(state, to);
-  if (raw < 1) for (const member of members(state, token)) applyStatus(member, "Jammed");
-  if (occupant && occupant !== token && actorTeam === "enemy" && token.team === "ally" && raw >= 1) {
+  if (occupant && occupant !== token && actorTeam === "enemy" && token.team === "ally") {
     for (const member of members(state, token)) applyStatus(member, "Jammed");
     return { ...context, kind: occupant.team === "enemy" ? "HOSTILE BLOCK" : "JAMMED", echo: null };
   }
-  if (raw < 1 && occupant && occupant !== token) {
-    if (!anchored(state, occupant)) {
-      state.track[from] = null;
-      state.track[1] = token;
-      placeAfterChain(state, occupant, 2);
-    }
-    return { ...context, kind: "JAMMED", echo: null };
+  if (raw < 1 && occupant === token) {
+    for (const member of members(state, token)) applyStatus(member, "Jammed");
+    return { ...context, kind: "JAMMED", echo: resonanceEcho(state, token, 1, actorTeam, options.actor) };
   }
-  if (occupant === token) return { ...context, kind: "JAMMED", echo: null };
   state.track[from] = null;
   const kind = land(state, token, to, context);
-  const survives = unit.hp > 0 && state.track.includes(token);
-  if (!survives) return { ...context, kind, echo: null };
-  const echo = resonanceEcho(state, token, to, actorTeam);
+  const landing = state.track.indexOf(token);
+  if (unit.hp <= 0 || landing < 1 || kind === "FRIENDLY STOP") return { ...context, kind, landing, echo: null };
+  if (raw < 1 && landing === 1) for (const member of members(state, token)) applyStatus(member, "Jammed");
+  const echo = resonanceEcho(state, token, landing, actorTeam, options.actor);
   triggerSexton(state, token);
-  return { ...context, kind, echo };
+  return { ...context, kind, landing, echo };
 }
 
 function triggerSexton(state, token) {
@@ -202,9 +214,9 @@ export function bellQuake(state) {
     if (!token || token === fixed || token.anchor) continue;
     if (beat === BEATS) {
       state.track[beat] = null;
-      clockout(state, token);
+      clockout(state, token, false);
     } else if (fixed && at(state, beat + 1) === fixed) {
-      if (token.team === "enemy") stagger(state, token);
+      if (token.team === "enemy") stagger(state, token, false);
       else for (const unit of members(state, token)) applyStatus(unit, "Jammed");
     } else if (!at(state, beat + 1)) {
       state.track[beat + 1] = token;

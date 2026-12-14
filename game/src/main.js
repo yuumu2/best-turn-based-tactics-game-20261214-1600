@@ -1,15 +1,16 @@
 import { BEATS, CANVAS_WIDTH, CANVAS_HEIGHT } from "./config.js";
 import { MAPS } from "./data/maps.js";
+import { RELICS } from "./data/relics.js";
 import { createAudio } from "./audio.js";
 import { bindInput } from "./input.js";
-import { chooseIntent } from "./engine/ai.js";
+import { executeEnemyTurn } from "./engine/ai.js";
 import { executeAttack, executeUtility, forecast } from "./engine/combat.js";
-import { crossTiles, distance, inBounds, reachable, tileKey } from "./engine/grid.js";
-import { battleOutcome, createBattleState, finishBeat, moveUnit, nextBeat, startRound } from "./engine/state.js";
+import { distance, inBounds, isPassable, tileKey } from "./engine/grid.js";
+import { battleOutcome, createBattleState, finishBeat, moveUnit, nextBeat, parScoreForMap, rollAttack, startRound } from "./engine/state.js";
 import { renderFrame } from "./render/board.js";
 import { debriefControls, drawDebrief } from "./render/debrief.js";
 import { drawFooter, drawForecast, drawInspector, drawRail, label, palette, panel } from "./render/hud.js";
-import { battleOverlays, DEPLOYED, drawBriefing, sheetBuilders } from "./sheets.js";
+import { battleOverlays, createBriefing, drawBriefing, sheetBuilders } from "./sheets.js";
 
 const canvas = document.querySelector("#bellstrike");
 const ctx = canvas.getContext("2d");
@@ -44,6 +45,7 @@ function draw(view) {
 
 function liveGame() {
   const audio = createAudio();
+  const briefing = createBriefing();
   let state;
   let actor;
   let ability;
@@ -57,31 +59,9 @@ function liveGame() {
   let relicDraft = [];
   let lastEvent = "";
 
-  const equipped = unit => unit?.abilities?.filter(ability => ability.slot) ?? [];
-  const opposing = unit => state.units.filter(other => other.hp > 0 && other.team !== unit.team);
+  const equipped = unit => unit?.skills ?? [];
   const cooldown = skill => Math.max(0, (actor?.readyRound?.[skill.id] ?? 0) - state.round);
   const ready = skill => Boolean(skill && cooldown(skill) === 0);
-
-  function enemyTurn(enemy, beat, token) {
-    const original = state.intents.find(intent => intent.actorId === enemy.id && intent.homeBeat === token.homeBeat);
-    if (original?.broken) return;
-    const intent = chooseIntent(state, enemy, beat, token.homeBeat);
-    const victim = intent && state.units.find(unit => unit.id === intent.targetId);
-    if (intent && victim) {
-      moveUnit(state, enemy, intent.origin);
-      if (["Mend Bell", "Starward", "Hasten"].includes(intent.name)) executeUtility(state, enemy, intent, victim);
-      else executeAttack(enemy, { ...intent, hitType: intent.range.max === 1 ? "melee" : "ranged" }, victim, state);
-    } else if (enemy.intent.kind !== "passive") {
-      const nearest = opposing(enemy).sort((a, b) => distance(enemy, a) - distance(enemy, b) || a.id.localeCompare(b.id))[0];
-      if (nearest) {
-        const moves = reachable(state.grid, enemy, state.units);
-        const destination = state.grid.filter(tile => moves.has(tileKey(tile)))
-          .sort((a, b) => distance(a, nearest) - distance(b, nearest) || moves.get(tileKey(a)) - moves.get(tileKey(b)))[0];
-        if (destination) moveUnit(state, enemy, destination);
-      }
-    }
-    if (original) original.resolved = true;
-  }
 
   function advance() {
     actor = ability = target = inspected = cursor = undo = undefined;
@@ -94,17 +74,20 @@ function liveGame() {
         actor = turn.units[0];
         return;
       } else {
-        for (const enemy of turn.units) if (enemy.hp > 0 && !enemy.forfeited) enemyTurn(enemy, turn.beat, turn.token);
+        for (const enemy of turn.units) if (enemy.hp > 0 && !enemy.forfeited) executeEnemyTurn(state, enemy, turn.beat, turn.token);
         finishBeat(turn.units);
       }
     }
     if (battleOutcome(state) === "VICTORY") {
-      relicDraft = ["brass-escapement", "chime-resonator", "echo-chamber"].filter(id => !state.relics.includes(id));
+      const offset = (state.map.id - 1) % RELICS.length;
+      relicDraft = [...RELICS.slice(offset), ...RELICS.slice(0, offset)].map(relic => relic.id)
+        .filter(id => !state.relics.includes(id)).slice(0, 3);
     }
   }
 
-  function begin(id, relics = []) {
-    state = createBattleState(id, DEPLOYED, { relics });
+  function begin(id = briefing.configuration().mapId, relics = []) {
+    const { deployed, loadout } = briefing.configuration();
+    state = createBattleState(id, deployed, { relics, loadout });
     relicDraft = [];
     selectedRelicId = undefined;
     lastEvent = "";
@@ -113,9 +96,15 @@ function liveGame() {
 
   function targets() {
     if (!actor || !ready(ability) || ability.id === "beat-anchor") return [];
-    const tiles = new Set(battleOverlays(state, actor, ability, false).range.map(tileKey));
-    return state.units.filter(unit => unit.hp > 0 && tiles.has(tileKey(unit)) &&
+    const range = battleOverlays(state, actor, ability, false).range;
+    const tiles = new Set(range.map(tileKey));
+    const units = state.units.filter(unit => unit.hp > 0 && tiles.has(tileKey(unit)) &&
       (ability.dmg ? unit.team !== actor.team : unit.team === actor.team));
+    if (ability.id === "survey-step") return range.filter(tile => isPassable(tile) &&
+      !state.units.some(unit => unit.hp > 0 && distance(unit, tile) === 0));
+    if (ability.id === "aegis-toll") return [actor];
+    return ability.dmg ? [...units, ...range.filter(tile => tile.type === "brazier" ||
+      (ability.id === "chime-pulse" && isPassable(tile) && !units.some(unit => distance(unit, tile) === 0)))] : units;
   }
 
   function chooseSkill(slot) {
@@ -139,19 +128,19 @@ function liveGame() {
   function confirm() {
     if (!actor || !target || !targets().includes(target)) return;
     if (ability.dmg) {
-      const splash = ["concussion-bell", "chime-pulse"].includes(ability.id);
-      const tiles = new Set(crossTiles(state.grid, target).map(tileKey));
-      const victims = splash ? opposing(actor).filter(unit => tiles.has(tileKey(unit))) : target;
-      const results = executeAttack(actor, ability, victims, state);
-      audio.play(results.some(result => result.rail?.kind.includes("CRASH")) ? "crash" : "strike");
+      const results = executeAttack(actor, ability, target, state, { roll: rollAttack(state) });
+      lastEvent = results.length && results.every(result => result.missed) ? "ATTACK MISSED" : "";
+      audio.play(results.some(result => result.rail?.kind.includes("CRASH")) ? "crash" : lastEvent ? "click" : "strike");
       if (results.some(result => result.rail?.echo)) audio.play("echo");
     } else if (executeUtility(state, actor, ability, target) === false) return;
-    actor.readyRound ??= {};
-    actor.readyRound[ability.id] = state.round + ability.cooldown;
     complete();
   }
 
   function click({ tile, point }) {
+    if (!state) {
+      if (briefing.click(point)) begin();
+      return;
+    }
     if (!actor) {
       if (contains(debriefControls.replay, point)) {
         begin(state.map.id, state.relics);
@@ -167,8 +156,6 @@ function liveGame() {
     if (ability?.id === "beat-anchor" && point.y >= 22 && point.y <= 92 && point.x >= 20 && point.x < 1260) {
       const beat = 1 + Math.floor((point.x - 20) / (1240 / BEATS));
       if (executeUtility(state, actor, ability, beat)) {
-        actor.readyRound ??= {};
-        actor.readyRound[ability.id] = state.round + ability.cooldown;
         complete();
       }
       return;
@@ -180,13 +167,14 @@ function liveGame() {
       return;
     }
     const occupant = state.units.find(unit => unit.hp > 0 && distance(unit, tile) === 0);
-    if (occupant && targets().includes(occupant)) {
-      if (target === occupant) confirm();
-      else target = occupant;
+    const candidate = targets().find(option => distance(option, tile) === 0);
+    if (candidate) {
+      if (target === candidate) confirm();
+      else target = candidate;
     } else if (occupant) {
       inspected = occupant;
     } else if (!undo) {
-      const previous = { x: actor.x, y: actor.y };
+      const previous = { x: actor.x, y: actor.y, canalCompassReady: actor.canalCompassReady };
       if (moveUnit(state, actor, tile)) {
         undo = previous;
         inspected = undefined;
@@ -202,18 +190,19 @@ function liveGame() {
   }
 
   function getView() {
+    if (!state) return { ...briefing.view(), help };
     const phase = battleOutcome(state);
     const peeking = inspected && inspected !== actor;
-    const prediction = target && actor && ability?.dmg ? forecast(actor, ability, target, state) : undefined;
+    const prediction = target?.hp && actor && ability?.dmg ? forecast(actor, ability, target, state) : undefined;
     const plan = lastEvent || (phase === "DEFEAT" ? "DEFEAT  ·  ENTER TO RETRY" :
       ability?.id === "beat-anchor" ? "SELECT AN EMPTY BEAT" :
         actor ? actor.name.toUpperCase() + "  ·  " + (undo ? "ENTER CONFIRM / SPACE WAIT" : "SELECT TILE OR SKILL") : "");
     const overlays = actor ? battleOverlays(state, actor, ability, danger) : {};
-    if (cursor) overlays.targets = [cursor];
+    if (cursor || (target && !target.id)) overlays.targets = [cursor ?? target];
     return { state, phase, help, selectedId: (inspected ?? actor)?.id, targetId: target?.id,
       ability, forecast: prediction, overlays,
       skills: peeking ? undefined : equipped(actor), plan, forecastHint: phase === "DEFEAT" ? plan : undefined,
-      relicDraft, selectedRelicId, parScore: state.map.id === 3 ? 1450 : undefined,
+      relicDraft, selectedRelicId, parScore: parScoreForMap(state.map),
       hotkeys: "H HELP · M " + (audio.muted ? "UNMUTE" : "MUTE") };
   }
 
@@ -244,7 +233,8 @@ function liveGame() {
         }
         case "click": cursor = undefined; click(action); break;
         case "confirm":
-          if (actor && cursor) {
+          if (!state) begin();
+          else if (actor && cursor) {
             const tile = cursor;
             cursor = undefined;
             click({ tile });
@@ -262,7 +252,6 @@ function liveGame() {
     draw(getView());
   }
 
-  begin(1);
   return { dispatch, getView };
 }
 

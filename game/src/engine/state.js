@@ -1,14 +1,19 @@
-import { CLASSES } from "../data/classes.js";
+import { CLASSES, LOADOUT } from "../data/classes.js";
 import { BOSS, ENEMIES } from "../data/enemies.js";
 import { MAPS } from "../data/maps.js";
 import { BEATS } from "../config.js";
-import { createGrid, isPassable, reachable, tileAt, tileKey } from "./grid.js";
+import { createGrid, distance, isPassable, reachable, tileAt, tileKey } from "./grid.js";
 import { bellQuake, slotRound } from "./timeline.js";
 import { planIntents } from "./ai.js";
 
 const buckets = ["Direct", "Crash", "Intercept", "Echo", "Clockout", "Burn", "Fall", "Brazier"];
 const archetypes = new Map([...ENEMIES, BOSS].map(enemy => [enemy.id, enemy]));
 export const hasRelic = (state, id) => state.relics?.includes(id) ?? false;
+
+export function rollAttack(state) {
+  state.attackSeed = (Math.imul(state.attackSeed ?? state.map.id, 1664525) + 1013904223) >>> 0;
+  return Math.floor(state.attackSeed / 4294967296 * 100);
+}
 
 export function createLedger(units = []) {
   return {
@@ -20,16 +25,28 @@ export function createLedger(units = []) {
   };
 }
 
-export function breakIntent(state, unit, homeBeat = null, score = true) {
+export function breakIntent(state, unit, homeBeat = null, score = true, actor) {
   const broken = state.intents.filter(intent => intent.actorId === unit.id && !intent.broken && !intent.resolved &&
     (homeBeat === null || intent.homeBeat === homeBeat));
   for (const intent of broken) intent.broken = true;
   if (score && unit.team === "enemy") state.ledger.intentsBroken += broken.length;
+  if (score && broken.length && unit.team === "enemy" && actor?.team === "ally" &&
+      !state.watchmansKeyUsed && hasRelic(state, "watchmans-key")) {
+    state.watchmansKeyUsed = true;
+    applyStatus(actor, "Guarded", state);
+  }
   return broken;
 }
 
-export function applyDamage(state, unit, amount, bucket, { beat } = {}) {
+export function applyDamage(state, unit, amount, bucket, { beat, score = true, actor } = {}) {
   if (unit.hp <= 0 || amount <= 0) return 0;
+  if (bucket === "Crash" && state.units.some(ally => ally.hp > 0 && ally.team === unit.team &&
+    (ally.mimicPassive ?? ally.passive)?.id === "damping-rim" && distance(ally, unit) === 1)) amount -= 2;
+  if (unit.team === "ally") {
+    if (bucket === "Brazier" && hasRelic(state, "brazier-screen")) amount -= 2;
+    if (bucket === "Fall" && hasRelic(state, "ledge-chain")) amount -= 3;
+  }
+  if (amount <= 0) return 0;
   const effective = Math.min(unit.hp, amount);
   unit.hp -= effective;
   state.damageEvents?.push({ targetId: unit.id, bucket, amount, effective });
@@ -41,22 +58,32 @@ export function applyDamage(state, unit, amount, bucket, { beat } = {}) {
     state.ledger.grossDamageTaken += effective;
   }
   if (unit.archetype === "vesper" && beat === 2) unit.anchorReleased = true;
-  if (!unit.hp) breakIntent(state, unit, null, false);
+  if (!unit.hp) breakIntent(state, unit, null, score, actor);
   return effective;
 }
 
 export function heal(state, unit, amount) {
-  if (unit.hp <= 0 || amount <= 0) return 0;
+  if (unit.hp <= 0 || unit.hp >= unit.maxHp || amount <= 0) return 0;
+  if (unit.team === "ally" && !state.mendersWeightUsed && hasRelic(state, "menders-weight")) {
+    state.mendersWeightUsed = true;
+    amount += 2;
+  }
   const restored = Math.min(amount, unit.maxHp - unit.hp);
   unit.hp += restored;
   state.ledger[unit.team === "enemy" ? "enemyHealed" : "squadHealed"] += restored;
   return restored;
 }
 
-export function applyStatus(unit, name) {
+export function applyStatus(unit, name, state) {
   if (unit.hp <= 0) return;
   unit.statuses ??= {};
+  if (name === "Burn" && unit.team === "ally" && state && !state.hushPinionUsed && hasRelic(state, "hush-pinion")) {
+    state.hushPinionUsed = true;
+    delete unit.statuses.Burn;
+    return;
+  }
   unit.statuses[name] = name === "Burn" ? 2 : 1;
+  if (name === "Guarded" && state?.track[state.beat]?.unitIds.includes(unit.id)) unit.guardFresh = true;
 }
 
 function makeUnit(data, id, team, position) {
@@ -103,7 +130,13 @@ export function createBattleState(mapId, deployed, options = {}) {
   const units = deployed.map((id, index) => {
     const data = CLASSES.find(hero => hero.id === id);
     if (!data) throw new RangeError("Unknown class: " + id);
-    return makeUnit(data, id, "ally", { x: 1, y: index + 2 });
+    const unit = makeUnit(data, id, "ally", { x: 1, y: index + 2 });
+    const enabled = options.loadout?.[id] ?? {};
+    unit.skills = unit.abilities.filter(ability => ability.slot).map(ability => {
+      const variant = LOADOUT[id].variants.find(option => option.replacesSlot === ability.slot && enabled[ability.slot] === option.id);
+      return variant ? { ...unit.abilities.find(option => option.id === variant.id), slot: ability.slot } : ability;
+    });
+    return unit;
   });
   let spawn = 0;
   const rows = [2, 3, 4, 5, 1, 6, 0, 7];
@@ -121,7 +154,10 @@ export function createBattleState(mapId, deployed, options = {}) {
   }
   const state = { map, grid, units, relics: [...(options.relics ?? [])], round: 0,
     beat: 0, track: [], intents: [], damageEvents: [], ledger: createLedger(units) };
-  for (const unit of units) Object.assign(unit, options.placements?.[unit.id]);
+  for (const unit of units) {
+    const placement = options.placements?.[unit.id];
+    if (placement) ({ x: unit.x, y: unit.y } = placement);
+  }
   state.round = (options.round ?? 1) - 1;
   startRound(state, { preview: options.preview });
   return state;
@@ -139,9 +175,11 @@ export function startRound(state, { preview = false } = {}) {
   state.beat = 0;
   state.intents = [];
   state.twinClapperUsed = false;
+  state.watchmansKeyUsed = state.mendersWeightUsed = state.flankSpurUsed = state.gildedMainspringUsed = false;
   for (const unit of state.units) {
     unit.acted = unit.forfeited = unit.echoUsed = unit.anchorReleased = false;
     unit.roundMovementBonus = Number(state.round === 1 && unit.team === "ally" && hasRelic(state, "pendulum-boots"));
+    unit.canalCompassReady = unit.team === "ally" && hasRelic(state, "canal-compass");
     delete unit.statuses.Exposed;
   }
   state.track = slotRound(state.units);
@@ -162,7 +200,7 @@ export function nextBeat(state) {
     for (const unit of units) {
       if (unit.statuses.Burn && unit.burnRound !== state.round) {
         unit.burnRound = state.round;
-        applyDamage(state, unit, 3, "Burn");
+        applyDamage(state, unit, 3, "Burn", { actor: state.units.find(actor => actor.id === unit.burnOwnerId) });
         if (--unit.statuses.Burn === 0) delete unit.statuses.Burn;
       }
     }
@@ -177,13 +215,17 @@ export function finishBeat(units) {
     unit.acted = true;
     delete unit.statuses.Pinned;
     delete unit.statuses.Jammed;
-    delete unit.statuses.Guarded;
+    if (!unit.guardFresh) delete unit.statuses.Guarded;
+    delete unit.guardFresh;
   }
 }
 
 export function moveUnit(state, unit, destination) {
+  const key = tileKey(destination);
+  const routes = reachable(state.grid, unit, state.units);
   if (!isPassable(tileAt(state.grid, destination)) ||
-      !reachable(state.grid, unit, state.units).has(tileKey(destination))) return false;
+      !routes.has(key)) return false;
+  if (routes.canalEntries?.has(key)) unit.canalCompassReady = false;
   unit.x = destination.x;
   unit.y = destination.y;
   return true;
@@ -206,4 +248,11 @@ export function scoreBattle({ defeated, railEvents, intentsBroken, par, rounds, 
 export function medalThresholds(parScore) {
   return Object.fromEntries(Object.entries({ Bronze: 0.55, Silver: 0.7, Gold: 0.82, Platinum: 0.9, "Chrono-S": 1 })
     .map(([medal, fraction]) => [medal, Math.ceil(parScore * fraction)]));
+}
+
+export function parScoreForMap(map, roster = map.roster) {
+  const defeated = roster.reduce((sum, entry) => sum + entry.count, 0);
+  // Normalize at par rounds, a full squad, no damage, one extra rail event and one fewer break than enemies.
+  return scoreBattle({ defeated, railEvents: defeated + 1, intentsBroken: Math.max(0, defeated - 1),
+    par: map.par, rounds: map.par, surviving: 4, grossDamageTaken: 0 }).total;
 }
