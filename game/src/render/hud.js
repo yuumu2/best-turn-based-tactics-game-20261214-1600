@@ -97,12 +97,13 @@ export function drawRail(ctx, view) {
   const events = (view.railEvents ?? forecastEvents({ ...view.forecast, targetId: view.targetId }))
     .filter(event => event.beat >= 1 && event.beat <= BEATS);
   ctx.save();
-  for (const event of events) {
+  for (const [index, event] of events.entries()) {
     const unit = state.units.find(unit => unit.id === (event.unitId ?? state.track[event.beat]?.unitIds[0]) && unit.hp > 0);
     if (!unit) continue;
     const point = tileCenter(unit);
     const color = eventColor(event.kind);
-    const route = [[beatX(event.beat), 88], [beatX(event.beat), 100], [point.x, 100], [point.x, point.y - 22]];
+    const busY = 98 + index * 4;
+    const route = [[beatX(event.beat), 88], [beatX(event.beat), busY], [point.x, busY], [point.x, point.y - 22]];
     drawPath(ctx, route, "#10161e", 3);
     drawPath(ctx, route, color, 1.5);
     ring(ctx, point.x, point.y - 8, event.kind === "ECHO" ? 23 : 18, color);
@@ -140,7 +141,7 @@ export function drawRail(ctx, view) {
       railArc(ctx, beatX(event.fromBeat), x, event.kind);
     }
     if (event.kind === "ECHO") ring(ctx, x, 47, 17, color);
-    if (event.kind.includes("CRASH")) {
+    if (event.kind.includes("CRASH") && !view.focusAttack) {
       for (let i = 0; i < 8; i++) {
         const angle = i * Math.PI / 4;
         drawPath(ctx, [[x + 13 * Math.cos(angle), 47 + 13 * Math.sin(angle)],
@@ -171,8 +172,8 @@ function drawBriefing(ctx, view, x, y, w) {
     if (active) label(ctx, "✓", left + 88, top + 16, { size: 13, align: "right", color: palette.gold });
     label(ctx, hero.name, left + 48, top + 52, { size: 12, weight: 750, align: "center" });
     LOADOUT[hero.id].variants.forEach(({ id, replacesSlot }, index) =>
-      label(ctx, "ALT: " + byAbility.get(id).name, left + 49, top + 68 + 14 * index, { size: 11, align: "center",
-        maxWidth: 92, color: alt[hero.id]?.[replacesSlot] === id ? palette.gold : palette.muted }));
+      label(ctx, byAbility.get(id).name, left + 49, top + 68 + 14 * index, { size: 11, align: "center",
+        maxWidth: 92, color: alt[hero.id]?.[replacesSlot] === id ? palette.gold : "#dfd8c8" }));
   });
   label(ctx, "MAP " + state.map.id + ": " + state.map.name.toUpperCase(), x + 16, y + 277,
     { size: 12, weight: 800, color: palette.gold });
@@ -189,7 +190,7 @@ function drawBriefing(ctx, view, x, y, w) {
     panel(ctx, left, top, 62, 27, active ? "#594832" : palette.ink, active ? palette.gold : palette.border);
     const boss = map.roster.some(entry => entry.id === "vesper");
     const mark = view.clearedMaps?.includes(map.id) ? "✓ " : "";
-    label(ctx, mark + map.id, left + (boss ? 15 : 31), top + 18, { size: 11, weight: 750, align: "center" });
+    label(ctx, mark + map.id, left + (boss ? 12 : 31), top + 18, { size: 11, weight: 750, align: "center" });
     if (boss) label(ctx, "BOSS", left + 59, top + 18, { size: 11, align: "right", color: palette.gold, weight: 750 });
   });
   panel(ctx, x + 15, y + 473, w - 30, 34, palette.ink);
@@ -212,6 +213,8 @@ export function drawInspector(ctx, view) {
     ctx.restore();
     return;
   }
+  if (!view.phase || view.phase === "BATTLE") label(ctx, "OBJ: " + state.map.objective, x + 16, y + 46,
+    { size: 12, weight: 650, maxWidth: w - 155, color: palette.text });
   if (unit) {
     drawUnit(ctx, unit.archetype, x + 47, y + 77, 54);
     label(ctx, unit.pilot ?? unit.name, x + 86, y + 71, { size: 19, weight: 750 });
@@ -270,7 +273,7 @@ export function drawForecast(ctx, view) {
   panel(ctx, 20, 635, CANVAS_WIDTH - 40, 49, palette.ink);
   const forecast = view.forecast;
   if (forecast) {
-    forecastFormula(ctx, forecast);
+    forecastFormula(ctx, forecast, view.focusAttack);
     label(ctx, (forecast.totalDamage ?? forecast.damage) + " DMG", 1244, 669,
       { size: 29, weight: 850, align: "right", color: palette.gold });
   } else {

@@ -2,7 +2,6 @@ import { ABILITIES, CLASSES, LOADOUT } from "./data/classes.js";
 import { MAPS } from "./data/maps.js";
 import { createBattleState, parScoreForMap } from "./engine/state.js";
 import { forecast } from "./engine/combat.js";
-import { planIntents } from "./engine/ai.js";
 import { distance, reachable, tileKey } from "./engine/grid.js";
 import { beatOf } from "./engine/timeline.js";
 import { drawInspector, label, palette, panel } from "./render/hud.js";
@@ -39,32 +38,31 @@ export function buildSheet1() {
   const state = createBattleState(3, DEPLOYED, {
     round: 2, relics: ["pendulum-boots", "iron-counterweight"],
     placements: {
-      arbalest: { x: 4, y: 3 },
-      "ironward-1": { x: 9, y: 3 },
+      vanguard: { x: 2, y: 2 }, halberdier: { x: 3, y: 4 },
+      arbalest: { x: 4, y: 3 }, horologist: { x: 2, y: 5 },
+      "crossbow-sexton-1": { x: 9, y: 3 },
+      "ironward-1": { x: 9, y: 5 }, "ironward-2": { x: 7, y: 6 },
+      "tick-hound-1": { x: 5, y: 4 },
       "censer-pyre-1": { x: 6, y: 1 },
       "chime-acolyte-1": { x: 8, y: 6 },
     },
   });
   const arbalest = unit(state, "arbalest");
-  const ironward = unit(state, "ironward-1");
-  const tokens = new Map(state.track.filter(Boolean).map(token => [token.unitIds[0], token]));
-  state.track = [null, "tick-hound-1", "arbalest", null, "halberdier", ironward.id, "horologist",
-    "censer-pyre-1", null, "chime-acolyte-1", "ironward-2", "crossbow-sexton-1", "vanguard"]
-    .map(id => id ? tokens.get(id) : null);
+  const sexton = unit(state, "crossbow-sexton-1");
   state.beat = beatOf(state, arbalest);
-  state.intents = planIntents(state);
   const ability = skill("pinning-shunt");
-  const prediction = forecast(arbalest, ability, ironward, state);
-  const { from, to, echo } = prediction.rail;
+  const prediction = forecast(arbalest, ability, sexton, state);
+  const { from, to, kind } = prediction.rail;
   return {
-    state, hotkeys, selectedId: arbalest.id, targetId: ironward.id, ability, forecast: prediction,
+    state, hotkeys, selectedId: arbalest.id, targetId: sexton.id, ability, forecast: prediction,
     plan: "PINNING SHUNT  ·  TARGET LOCKED",
     railEvents: [
-      { beat: from, kind: "SHUNT", unitId: ironward.id, ghost: true },
-      { beat: to, kind: prediction.rail.kind, fromBeat: from, unitId: state.track[to].unitIds[0] },
-      { beat: echo.beat, kind: "ECHO", fromBeat: to, unitId: echo.hits[0].id },
+      { beat: from, kind: "SHUNT", unitId: sexton.id },
+      { beat: to, kind, fromBeat: from, unitId: state.track[to].unitIds[0] },
     ],
-    boardBadges: impactBadges(prediction), gridEffects: [{ kind: "afterimage", from: ironward }],
+    overlays: { range: battleOverlays(state, arbalest, ability, false).range },
+    // The cover previews only the lethal strike. The forecast retains the entire bump chain.
+    boardBadges: impactBadges(prediction).filter(badge => badge.unitId === sexton.id), focusAttack: true,
   };
 }
 
@@ -107,8 +105,8 @@ export function buildSheet3() {
 export function drawBriefing(ctx, view) {
   drawInspector(ctx, { ...view, phase: "BRIEFING" });
   panel(ctx, 20, 635, 1240, 49, palette.ink);
-  const mechanics = [["CRASH +6 TRUE", palette.danger], ["INTERCEPT +5", palette.ally],
-    ["ECHO +4 TRUE", palette.echo], ["CLOCKOUT +6", palette.gold]];
+  const mechanics = [["CRASH -6 TRUE", palette.danger], ["INTERCEPT -5", palette.ally],
+    ["ECHO -4 TRUE", palette.echo], ["CLOCKOUT -6", palette.gold]];
   label(ctx, "SHUNT →", 37, 664, { size: 14, weight: 800, color: palette.gold });
   mechanics.forEach(([text, color], index) => {
     const x = 130 + 189 * index;

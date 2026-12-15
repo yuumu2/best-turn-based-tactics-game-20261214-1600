@@ -1,5 +1,6 @@
 import { BOARD_X, BOARD_Y, BOARD_WIDTH, BOARD_HEIGHT, TILE_SIZE } from "../config.js";
 import { drawProp, drawUnit } from "./sprites.js";
+import { terrainRules } from "./annotations.js";
 
 const heights = [
   ["#214453", "#254b5a", "#326173"],
@@ -88,7 +89,7 @@ function arrow(ctx, from, to, color, dash = [], width = 2, startGap = 18, endGap
   ctx.fill();
 }
 
-function drawToken(ctx, unit, selected, targeted) {
+function drawToken(ctx, unit, selected, targeted, previewDamage) {
   const { x, y } = tileCenter(unit);
   if (unit.archetype === "vesper") {
     ctx.beginPath();
@@ -113,16 +114,32 @@ function drawToken(ctx, unit, selected, targeted) {
   ctx.fill();
   ctx.stroke();
   drawUnit(ctx, unit.archetype ?? unit.kind ?? unit.id, x, y - 5, 44, { flip: unit.team === "enemy" });
-  const width = 46;
+  if (unit.mimicPassive) {
+    ctx.fillStyle = "#241b32";
+    ctx.fillRect(x - 23, y - 33, 46, 13);
+    ctx.font = "800 11px system-ui";
+    ctx.textAlign = "center";
+    ctx.fillStyle = "#e5c1ff";
+    ctx.fillText("MIMIC", x, y - 22);
+  }
+  const width = previewDamage ? 54 : 46;
   const maxHp = unit.maxHp ?? unit.hp;
+  // Cap the visual drain at current HP, even when the forecast includes overkill.
+  const remaining = Math.max(0, unit.hp - previewDamage);
   ctx.fillStyle = "#171c25";
-  ctx.fillRect(x - width / 2, y + 19, width, 13);
+  ctx.fillRect(x - width / 2, y + 17, width, 15);
+  const left = x - width / 2;
+  const kept = width * remaining / maxHp;
   ctx.fillStyle = accent;
-  ctx.fillRect(x - width / 2, y + 29, width * Math.min(1, unit.hp / maxHp), 2);
+  ctx.fillRect(left, y + 28, kept, 4);
+  if (previewDamage) {
+    ctx.fillStyle = remaining ? "#ffb450" : "#ff524e";
+    ctx.fillRect(left + kept, y + 28, width * (unit.hp - remaining) / maxHp, 4);
+  }
   ctx.font = "700 11px monospace";
   ctx.textAlign = "center";
   ctx.fillStyle = "#fff0d2";
-  ctx.fillText(unit.hp + "/" + maxHp, x, y + 28);
+  ctx.fillText(previewDamage ? unit.hp + "->" + remaining : unit.hp + "/" + maxHp, x, y + 27);
   ctx.textAlign = "left";
 }
 
@@ -168,7 +185,7 @@ export function drawBoardBadges(ctx, view) {
     const point = tileCenter(unit);
     const index = stacks.get(unitId) ?? 0;
     stacks.set(unitId, index + 1);
-    const prefix = kind === "Direct" ? "-" : kind.toUpperCase() + (kind === "Echo" ? " -" : " +");
+    const prefix = kind === "Direct" ? "-" : kind.toUpperCase() + " -";
     const text = prefix + amount;
     const width = Math.ceil(ctx.measureText(text).width) + 14;
     const x = Math.max(BOARD_X + width / 2, Math.min(point.x, BOARD_X + BOARD_WIDTH - width / 2));
@@ -203,15 +220,14 @@ export function renderFrame(ctx, view) {
   ctx.strokeStyle = "#84704c";
   ctx.strokeRect(BOARD_X - 3.5, BOARD_Y - 2.5, BOARD_WIDTH + 7, BOARD_HEIGHT + 5);
   for (const tile of state.grid) drawTile(ctx, tile);
-  overlay(ctx, overlays.move, "#58b9df35", "#7bc4df93", 5);
-  overlay(ctx, overlays.range, "#efc46620", "#eec465a0", 8);
+  const bordered = new Set([...(overlays.move ?? []), ...(overlays.danger ?? [])].map(tile => tile.x + "," + tile.y));
+  const range = overlays.range?.filter(tile => !bordered.has(tile.x + "," + tile.y));
+  overlay(ctx, overlays.move, "#58b9df55", "#7bc4df93", 5);
+  overlay(ctx, range, "#efc46616", view.focusAttack ? "#eec46560" : "#eec465a0", 8);
   overlay(ctx, overlays.targets ?? (target ? [target] : []), "#ffd89728", "#ffe3a0", 4);
   const danger = new Map((overlays.danger ?? []).map(tile => [tile.x + "," + tile.y, tile]));
   for (const tile of danger.values()) {
     const { x, y } = origin(tile);
-    ctx.strokeStyle = "#ec6178";
-    ctx.lineWidth = 1.5;
-    ctx.strokeRect(x + 3, y + 3, TILE_SIZE - 6, TILE_SIZE - 6);
     ctx.fillStyle = "#ff8995";
     for (const dx of [3, TILE_SIZE - 3]) for (const dy of [3, TILE_SIZE - 3]) {
       ctx.fillRect(x + dx, y + dy, dx === 3 ? 9 : -9, dy === 3 ? 3 : -3);
@@ -223,7 +239,7 @@ export function renderFrame(ctx, view) {
     const { x, y } = tileCenter(tile);
     drawProp(ctx, tile.type, x, y);
   }
-  for (const intent of state.intents ?? []) {
+  for (const intent of view.focusAttack ? [] : state.intents ?? []) {
     if (intent.broken || intent.resolved) continue;
     const actor = units.find(unit => unit.id === intent.actorId);
     if (!actor) continue;
@@ -242,6 +258,9 @@ export function renderFrame(ctx, view) {
     arrow(ctx, effect.from, effect.to, effect.kind === "echo" ? "#d5a2ff" : "#ffdc87", effect.kind === "shunt" ? [7, 4] : []);
   }
   if (view.boardBadges?.length) drawImpact(ctx, view, units, target);
-  for (const unit of units) drawToken(ctx, unit, unit.id === view.selectedId, unit.id === view.targetId);
+  terrainRules(ctx, view, units, tileCenter);
+  const damage = new Map();
+  for (const badge of view.boardBadges ?? []) damage.set(badge.unitId, (damage.get(badge.unitId) ?? 0) + badge.amount);
+  for (const unit of units) drawToken(ctx, unit, unit.id === view.selectedId, unit.id === view.targetId, damage.get(unit.id) ?? 0);
   ctx.restore();
 }

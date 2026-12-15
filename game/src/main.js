@@ -19,7 +19,7 @@ const helpLines = [
   "Click a tile or use the arrows and Enter to move.",
   "1–3 Choose skill  ·  Tab Cycle targets  ·  Enter Confirm attack",
   "Space Wait  ·  Z Undo movement  ·  Esc Cancel",
-  "T Danger overlay  ·  M Mute  ·  H Close help",
+  "T Danger  ·  M Mute  ·  R Replay after battle  ·  H Close help",
 ];
 const contains = (rect, point) => point.x >= rect.x && point.x < rect.x + rect.w &&
   point.y >= rect.y && point.y < rect.y + rect.h;
@@ -243,6 +243,9 @@ function liveGame() {
           else begin(state.map.id, state.relics);
           break;
         case "wait": if (actor) complete(); break;
+        case "replay":
+          if (state && battleOutcome(state) !== "BATTLE") begin(state.map.id, state.relics);
+          break;
         case "undo": if (actor && undo) { Object.assign(actor, undo); undo = target = undefined; } break;
         case "danger": danger = !danger; break;
         case "cancel": ability = target = inspected = cursor = undefined; break;

@@ -1,4 +1,72 @@
+import { BOARD_X, BOARD_Y, BOARD_WIDTH, BOARD_HEIGHT } from "../config.js";
+
 const colors = { SHUNT: "#ffd585", CRASH: "#ff9294", INTERCEPT: "#8ce5fc", ECHO: "#ddaaff" };
+
+const rules = [
+  ["brazier", "6 DMG · +1 SHUNT", "#ffc18a"],
+  ["chimePad", "PAD +1 SHUNT", "#f7d98c"],
+  ["pillar", "COVER -2", "#eee3ce"],
+  ["terrace", "H2 +3 DMG", "#ffdf93"],
+  ["canal", "H0 2 MV", "#a4dfed"],
+];
+
+function overlaps(a, b) {
+  return Math.abs(a.x - b.x) < (a.width + b.width) / 2 + 3 &&
+    Math.abs(a.y - b.y) < (a.height + b.height) / 2 + 3;
+}
+
+// Keep the rule on its representative tile. Wide prop labels can extend into clear neighboring space.
+export function terrainRules(ctx, view, units, center) {
+  const exclusions = units.map(unit => ({ ...center(unit), width: 58, height: 63 }));
+  for (const unit of units) {
+    const stack = view.boardBadges?.filter(badge => badge.unitId === unit.id) ?? [];
+    stack.forEach((badge, index) => {
+      const { x, y } = center(unit);
+      exclusions.push({ x, y: y + (unit.y ? -1 : 1) * (48 + index * 22), width: 118, height: 20 });
+    });
+  }
+  const attacker = units.find(unit => unit.id === view.selectedId);
+  const target = units.find(unit => unit.id === view.targetId);
+  if (attacker && target && view.boardBadges) {
+    const a = center(attacker);
+    const b = center(target);
+    for (let step = 0; step <= 20; step++) {
+      exclusions.push({ x: a.x + (b.x - a.x) * step / 20, y: a.y + (b.y - a.y) * step / 20, width: 14, height: 14 });
+    }
+  }
+  ctx.save();
+  ctx.font = "750 11px system-ui, sans-serif";
+  ctx.textAlign = "center";
+  ctx.textBaseline = "middle";
+  for (const [type, text, accent] of rules) {
+    const width = Math.ceil(ctx.measureText(text).width) + 12;
+    const prop = type !== "terrace" && type !== "canal";
+    const candidates = view.state.grid.filter(tile => tile.type === type)
+      .filter(tile => !units.some(unit => unit.x === tile.x && unit.y === tile.y));
+    const offsets = prop ? [21, -19, 0] : [4, 19, -13];
+    const slide = Math.max(0, Math.ceil(width / 2) - 25);
+    const positions = [0, -slide, slide].flatMap(dx => offsets.flatMap(dy => candidates.map(tile => {
+      const { x, y } = center(tile);
+      return { x: x + dx, y: y + dy, width, height: 18 };
+    })));
+    const position = positions.find(box => box.x - width / 2 >= BOARD_X && box.x + width / 2 <= BOARD_X + BOARD_WIDTH &&
+      box.y - 9 >= BOARD_Y + 8 && box.y + 9 <= BOARD_Y + BOARD_HEIGHT &&
+      !exclusions.some(other => overlaps(box, other)));
+    if (!position) continue;
+    exclusions.push(position);
+    const { x, y } = position;
+    ctx.fillStyle = "#151c26";
+    ctx.strokeStyle = accent;
+    ctx.lineWidth = 1;
+    ctx.beginPath();
+    ctx.roundRect(x - width / 2, y - 9, width, 18, 7);
+    ctx.fill();
+    ctx.stroke();
+    ctx.fillStyle = accent;
+    ctx.fillText(text, x, y + 0.5);
+  }
+  ctx.restore();
+}
 
 export function railArc(ctx, from, to, kind) {
   const sign = Math.sign(to - from);
@@ -38,12 +106,19 @@ function clauseColor(text) {
   return colors[Object.keys(colors).find(keyword => text.includes(keyword))] ?? "#f5e7c9";
 }
 
-export function forecastFormula(ctx, forecast) {
+export function forecastFormula(ctx, forecast, singleLine = false) {
+  ctx.save();
   ctx.font = "650 13px system-ui, sans-serif";
   ctx.textAlign = "left";
   ctx.textBaseline = "alphabetic";
   const echo = forecast.rail?.echo?.damage ?? 0;
   const right = echo ? 990 : 1070;
+  if (singleLine) {
+    const width = ctx.measureText(forecast.text).width;
+    ctx.translate(32, 0);
+    ctx.scale(Math.min(1, (right - 32) / width), 1);
+    ctx.translate(-32, 0);
+  }
   const lines = [[]];
   let x = 32;
   for (const clause of forecast.text.split(" | ")) {
@@ -51,7 +126,7 @@ export function forecastFormula(ctx, forecast) {
     const width = ctx.measureText(clause).width;
     const separator = " | ";
     const gap = ctx.measureText(separator).width;
-    if (x > 32 && x + gap + width > right) {
+    if (!singleLine && x > 32 && x + gap + width > right) {
       lines.push([]);
       x = 32;
     }
@@ -74,6 +149,7 @@ export function forecastFormula(ctx, forecast) {
     ctx.textAlign = "right";
     ctx.font = "800 17px system-ui, sans-serif";
     ctx.fillStyle = colors.ECHO;
-    ctx.fillText("+" + echo + " ECHO", 1087, 665);
+    ctx.fillText("ECHO -" + echo, 1087, 665);
   }
+  ctx.restore();
 }

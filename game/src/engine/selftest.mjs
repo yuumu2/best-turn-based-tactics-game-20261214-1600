@@ -21,14 +21,18 @@ function sheetOne() {
   assert.equal(pyre.team, "enemy");
   assert.equal(acolyte.team, "enemy");
   // If the target token is on the SAME team as the shunted unit, it takes +4 TRUE damage (Echo bucket in the ledger).
-  assert.equal(state.track[5].unitIds[0], "ironward-1");
-  assert.equal(state.track[9].unitIds[0], acolyte.id);
+  assert.equal(state.beat, 4);
+  assert.deepEqual(state.track, slotRound(state.units));
+  assert.equal(state.track[5].unitIds[0], "crossbow-sexton-1");
+  assert.equal(state.track[3].unitIds[0], acolyte.id);
   assert.equal(state.track[7].unitIds[0], pyre.id);
-  assert.equal(state.track[8], null);
-  assert.equal(result.damage, 10);
+  assert.equal(result.damage, 13);
+  assert.equal(result.totalDamage, 19);
+  assert.equal(result.after, 0);
+  assert.equal(result.rail.echo, null);
   assert.equal(pyre.hp, 16);
   assert.equal(acolyte.hp, 15);
-  assert.equal(result.text, "10 BASE + 3 HIGH - 3 ARM = 10 DIRECT (22 -> 12 HP) | SHUNT B5 -> B7 CRASH | +6 CRASH = 16 TOTAL DMG (22 -> 6 HP) | ECHO B8 CENSER-PYRE -4 TRUE (10 -> 6 HP)");
+  assert.equal(result.text, "10 BASE + 3 HIGH - 0 ARM = 13 DIRECT (14 -> 1 HP) | SHUNT B5 -> B7 CRASH | +6 CRASH = 19 TOTAL DMG (14 -> 0 HP) | ECHO: NONE | THREAT: NONE - SEXTON BROKEN");
   return result.text;
 }
 

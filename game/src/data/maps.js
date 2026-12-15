@@ -42,11 +42,11 @@ export const MAPS = [
     { "echo-sexton": 2, "chime-mimic": 1, "gear-sexton": 1, "drowned-ringer": 1, "astral-warden": 1 }),
   map(17, "Railworks Crossing", 7, 12, "Parallel H2 walkways cross a chasm at an H1 junction with two resonance braziers.",
     { "rail-lancer": 2, "echo-sexton": 1, "chime-mimic": 1, "chasm-lurker": 1, "rustward": 1 }),
-  // Seven hostiles occupy eight Beats because Vesper has two tokens.
+  // The Belfry clears only when all seven hostiles fall. Vesper occupies two Beats.
   {
     ...map(18, "The Resonance Belfry", 8, 12, "An H1 clock face sits between H2 galleries and H0 canals. Two chime-pads flank the dial.",
       { vesper: 1, "echo-sexton": 1, "rail-lancer": 1, "chime-mimic": 1, "bell-breaker": 2, "belfry-chorister": 1 },
-      "Slay Vesper and both Bell-Breakers during Bell-Quake."),
+      "Slay Vesper and clear the Belfry during Bell-Quake."),
     mechanics: ["bell-quake"],
   },
 ];

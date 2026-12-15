@@ -2,13 +2,13 @@ import { BOARD_X, BOARD_Y, TILE_SIZE, GRID_COLS, GRID_ROWS } from "./config.js";
 
 const keys = {
   Tab: "cycle", Enter: "confirm", " ": "wait", z: "undo",
-  t: "danger", m: "mute", h: "help", Escape: "cancel",
+  t: "danger", m: "mute", h: "help", r: "replay", Escape: "cancel",
 };
 const arrows = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1] };
 
 /**
  * bindInput(canvas, controller) calls controller.dispatch(action).
- * Actions are {type}, {type:"skill",slot:1|2|3}, {type:"cycle",step:1|-1},
+ * Actions are {type} (including "replay"), {type:"skill",slot:1|2|3}, {type:"cycle",step:1|-1},
  * {type:"cursor", direction:[dx,dy]},
  * and {type:"click", point:{x,y}, tile:{x,y}|null}. point uses canvas pixels
  * and tile uses zero-based board coordinates. Returns a detach function.

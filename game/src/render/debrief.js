@@ -5,6 +5,7 @@ import { medalThresholds, reconcileLedger, scoreBattle } from "../engine/state.j
 import { label, palette, panel, wrap } from "./hud.js";
 
 const frame = { x: 150, y: 42, w: 980, h: 626 };
+const backdrop = "#101622d8";
 const format = new Intl.NumberFormat("en-US");
 const relicById = new Map(RELICS.map(relic => [relic.id, relic]));
 export const debriefControls = {
@@ -82,7 +83,7 @@ export function drawDebrief(ctx, view) {
   const next = tiers.find(([, at]) => score.total < at);
 
   ctx.save();
-  panel(ctx, 0, 0, CANVAS_WIDTH, CANVAS_HEIGHT - 31, "#10162277", null);
+  panel(ctx, 0, 0, CANVAS_WIDTH, CANVAS_HEIGHT - 31, backdrop, null);
   panel(ctx, frame.x, frame.y, frame.w, frame.h, palette.panel, palette.gold);
   panel(ctx, frame.x + 5, frame.y + 5, frame.w - 10, frame.h - 10, palette.panel);
   label(ctx, "VICTORY — MAP " + map.id + "/" + MAPS.length + ": " + map.name.toUpperCase() + " CLEARED",
