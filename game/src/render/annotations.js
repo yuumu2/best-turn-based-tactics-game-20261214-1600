@@ -2,6 +2,42 @@ import { BOARD_X, BOARD_Y, BOARD_WIDTH, BOARD_HEIGHT } from "../config.js";
 
 const colors = { SHUNT: "#ffd585", CRASH: "#ff9294", INTERCEPT: "#8ce5fc", ECHO: "#ddaaff" };
 
+export function previewDamageByUnit(view) {
+  const damage = new Map();
+  for (const badge of view.boardBadges ?? []) {
+    damage.set(badge.unitId, (damage.get(badge.unitId) ?? 0) + badge.amount);
+  }
+  // Preview both participants in the cover's first impact. Later bump-chain hits
+  // belong to subsequent collisions and are outside this frame.
+  const rail = view.forecast?.rail;
+  if (view.focusAttack && rail?.kind === "CRASH") {
+    const occupant = view.state.track[rail.to];
+    for (const id of occupant?.unitIds ?? []) {
+      const impact = view.forecast.events.find(event => event.targetId === id && event.bucket === "Crash");
+      if (impact && !damage.has(id)) damage.set(id, impact.amount);
+    }
+  }
+  return damage;
+}
+
+export function drawLethal(ctx, point) {
+  const x = point.x + (point.x + 102 < BOARD_X + BOARD_WIDTH ? 66 : -66);
+  const y = point.y - 8;
+  ctx.save();
+  ctx.beginPath();
+  ctx.roundRect(x - 33, y - 11, 66, 22, 10);
+  ctx.fillStyle = "#b20e33";
+  ctx.fill();
+  ctx.lineWidth = 2;
+  ctx.strokeStyle = "#ffead2";
+  ctx.stroke();
+  ctx.fillStyle = "#ffffff";
+  ctx.font = "900 13px system-ui, sans-serif";
+  ctx.textAlign = "center";
+  ctx.fillText("LETHAL", x, y + 5);
+  ctx.restore();
+}
+
 const rules = [
   ["brazier", "6 DMG · +1 SHUNT", "#ffc18a"],
   ["chimePad", "PAD +1 SHUNT", "#f7d98c"],
@@ -22,8 +58,12 @@ export function terrainRules(ctx, view, units, center) {
     const stack = view.boardBadges?.filter(badge => badge.unitId === unit.id) ?? [];
     stack.forEach((badge, index) => {
       const { x, y } = center(unit);
-      exclusions.push({ x, y: y + (unit.y ? -1 : 1) * (48 + index * 22), width: 118, height: 20 });
+      exclusions.push({ x, y: y + (unit.y ? -1 : 1) * (50 + index * 27), width: 148, height: 26 });
     });
+    if (stack.length && view.forecast?.after <= 0 && unit.id === view.targetId) {
+      const { x, y } = center(unit);
+      exclusions.push({ x: x + (x + 102 < BOARD_X + BOARD_WIDTH ? 66 : -66), y: y - 8, width: 66, height: 22 });
+    }
   }
   const attacker = units.find(unit => unit.id === view.selectedId);
   const target = units.find(unit => unit.id === view.targetId);
@@ -84,7 +124,7 @@ export function railArc(ctx, from, to, kind) {
     ctx.stroke();
   }
   // Lift the arc above the intermediate medallions and point down toward the destination.
-  for (const [width, stroke] of [[5, "#141923"], [2.5, color]]) {
+  for (const [width, stroke] of [[6, "#141923"], [3.5, color]]) {
     ctx.beginPath();
     ctx.moveTo(start, 37);
     ctx.bezierCurveTo(start + sign * 19, 7, end - sign * 19, 7, end, 37);
@@ -93,9 +133,9 @@ export function railArc(ctx, from, to, kind) {
     ctx.stroke();
   }
   ctx.beginPath();
-  ctx.moveTo(end + sign * 2, 40);
-  ctx.lineTo(end - sign * 10, 33);
-  ctx.lineTo(end, 27);
+  ctx.moveTo(end + sign * 3, 42);
+  ctx.lineTo(end - sign * 14, 33);
+  ctx.lineTo(end + sign * 1, 24);
   ctx.closePath();
   ctx.fillStyle = color;
   ctx.fill();

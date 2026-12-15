@@ -5,7 +5,7 @@ import { medalThresholds, reconcileLedger, scoreBattle } from "../engine/state.j
 import { label, palette, panel, wrap } from "./hud.js";
 
 const frame = { x: 150, y: 42, w: 980, h: 626 };
-const backdrop = "#101622d8";
+const backdrop = "#0f1520ee";
 const format = new Intl.NumberFormat("en-US");
 const relicById = new Map(RELICS.map(relic => [relic.id, relic]));
 export const debriefControls = {
@@ -99,11 +99,11 @@ export function drawDebrief(ctx, view) {
     1091, 151, { size: 15, weight: 750, align: "right" });
     const width = 902;
     const cap = next?.[1] ?? view.parScore;
-    panel(ctx, 189, 173, width, 8, "#39404a", null);
-    panel(ctx, 189, 173, width * Math.max(0, Math.min(1, score.total / cap)), 8, palette.gold, null);
+    panel(ctx, 189, 171, width, 12, "#39404a", null);
+    panel(ctx, 189, 171, width * Math.max(0, Math.min(1, score.total / cap)), 12, palette.gold, null);
     for (const [, at] of tiers) {
       if (at >= cap) break;
-      panel(ctx, 189 + width * at / cap, 171, 1.5, 12, "#6b542f", null);
+      panel(ctx, 189 + width * at / cap, 169, 2, 16, "#6b542f", null);
     }
   }
   drawLedger(ctx, ledger, totals);
@@ -125,7 +125,7 @@ export function drawDebrief(ctx, view) {
       lines[lines.length - 1] = words.splice(-2).join(" ") + " " + lines.at(-1);
       lines[lines.length - 2] = words.join(" ");
     }
-    lines.forEach((line, i) => label(ctx, line, rect.x + 12, rect.y + 48 + i * 15, { size: 12, color: palette.muted }));
+    lines.forEach((line, i) => label(ctx, line, rect.x + 12, rect.y + 48 + i * 15, { size: 12, color: "#e6decb" }));
   }
   const nextMap = view.nextMapName ?? MAPS.find(candidate => candidate.id === map.id + 1)?.name;
   button(ctx, debriefControls.replay, "REPLAY MAP " + map.id, false);

@@ -1,35 +1,35 @@
 // Sprite coordinates use a 48 × 48 box centered at (x, y).
 const units = {
-  vanguard: ["#557f96", "#ecd295", "plate", "helm", "shield"],
-  halberdier: ["#497b77", "#f3c875", "coat", "crest", "pike"],
-  arbalest: ["#426c9d", "#ffe0a1", "coat", "hood", "crossbow"],
-  horologist: ["#486f92", "#a8e5e3", "robe", "hood", "dial"],
-  bombardier: ["#75678f", "#ffe092", "plate", "goggles", "mortar"],
-  chronoblade: ["#415d85", "#9ee6ee", "scarf", "visor", "blades"],
-  bellwright: ["#587f86", "#ffdb7c", "apron", "helm", "hammer"],
-  wayfinder: ["#597d72", "#bdecc6", "scarf", "hood", "compass"],
-  "bell-militia": ["#a45155", "#f1a68b", "plate", "helm", "pike"],
-  ironward: ["#674f5a", "#e8aa85", "bulwark", "visor", "shield"],
-  "crossbow-sexton": ["#97566b", "#e7b389", "coat", "hood", "crossbow"],
-  "longbow-sexton": ["#795068", "#f7b0a8", "scarf", "crest", "bow"],
-  "censer-pyre": ["#9e493f", "#ffba64", "scarf", "goggles", "censer"],
-  "tick-hound": ["#a75057", "#ffe08b", "hound", "visor", "none"],
-  "twin-tick-hound": ["#805269", "#f6abbf", "twin", "visor", "none"],
-  "chime-acolyte": ["#a985a7", "#f2e0ba", "robe", "mitre", "bell"],
-  "bell-breaker": ["#8e3f50", "#ffd28b", "bulwark", "horns", "hammer"],
-  rustward: ["#a36450", "#f0b46d", "bulwark", "helm", "mace"],
-  "gear-sexton": ["#76566f", "#ffc980", "apron", "goggles", "gear"],
-  "drowned-ringer": ["#556f78", "#b8d5bb", "robe", "hood", "bell"],
-  "chasm-lurker": ["#78506a", "#f3accb", "crawler", "horns", "none"],
-  "foundry-golem": ["#9e654a", "#ffd083", "bulwark", "crest", "mortar"],
-  "astral-warden": ["#65547a", "#d5c2ff", "plate", "mitre", "star"],
-  "pendulum-knight": ["#8e5865", "#ffd3a0", "plate", "horns", "pendulum"],
-  "canal-stalker": ["#617b73", "#d4ecc0", "crawler", "hood", "none"],
-  "belfry-chorister": ["#875674", "#f1c5dc", "robe", "crest", "lyre"],
-  "echo-sexton": ["#7955a1", "#d8b0ff", "coat", "visor", "echo"],
-  "rail-lancer": ["#a34f4e", "#ffcf8a", "scarf", "crest", "lance"],
-  "chime-mimic": ["#815b89", "#f3c5fd", "bell", "horns", "none"],
-  vesper: ["#624877", "#f4cf8c", "sovereign", "crown", "star"],
+  vanguard: ["#2169b0", "#ffe6a0", "plate", "helm", "shield"],
+  halberdier: ["#07868e", "#ffce68", "coat", "crest", "pike"],
+  arbalest: ["#1459bd", "#ffe5a4", "coat", "hood", "crossbow"],
+  horologist: ["#2755a2", "#9bf3f2", "robe", "hood", "dial"],
+  bombardier: ["#5740ad", "#ffe496", "plate", "goggles", "mortar"],
+  chronoblade: ["#304899", "#8de7ff", "scarf", "visor", "blades"],
+  bellwright: ["#167593", "#ffdb7c", "apron", "helm", "hammer"],
+  wayfinder: ["#098072", "#bdecc6", "scarf", "hood", "compass"],
+  "bell-militia": ["#c43d45", "#ffc0a0", "plate", "helm", "pike"],
+  ironward: ["#8f3045", "#ffc39a", "bulwark", "visor", "shield"],
+  "crossbow-sexton": ["#c32751", "#ffd292", "coat", "hood", "crossbow"],
+  "longbow-sexton": ["#9b2451", "#ffb5ad", "scarf", "crest", "bow"],
+  "censer-pyre": ["#ca3c21", "#ffce62", "scarf", "goggles", "censer"],
+  "tick-hound": ["#d22e41", "#ffe08b", "hound", "visor", "none"],
+  "twin-tick-hound": ["#ac2c65", "#ffb6ca", "twin", "visor", "none"],
+  "chime-acolyte": ["#a13c83", "#ffeac6", "robe", "mitre", "bell"],
+  "bell-breaker": ["#ac1b38", "#ffd28b", "bulwark", "horns", "hammer"],
+  rustward: ["#b94b2f", "#f0b46d", "bulwark", "helm", "mace"],
+  "gear-sexton": ["#993867", "#ffc980", "apron", "goggles", "gear"],
+  "drowned-ringer": ["#287088", "#c8f3d4", "robe", "hood", "bell"],
+  "chasm-lurker": ["#94295d", "#f3accb", "crawler", "horns", "none"],
+  "foundry-golem": ["#bd5127", "#ffd083", "bulwark", "crest", "mortar"],
+  "astral-warden": ["#703c9f", "#d5c2ff", "plate", "mitre", "star"],
+  "pendulum-knight": ["#ab294a", "#ffd3a0", "plate", "horns", "pendulum"],
+  "canal-stalker": ["#218775", "#d4ecc0", "crawler", "hood", "none"],
+  "belfry-chorister": ["#ac3266", "#f1c5dc", "robe", "crest", "lyre"],
+  "echo-sexton": ["#8735b0", "#e6beff", "coat", "visor", "echo"],
+  "rail-lancer": ["#c4382d", "#ffcf8a", "scarf", "crest", "lance"],
+  "chime-mimic": ["#aa347f", "#f3c5fd", "bell", "horns", "none"],
+  vesper: ["#6f268f", "#ffe099", "sovereign", "crown", "star"],
 };
 
 const bodies = {
@@ -172,7 +172,7 @@ export function drawUnit(ctx, kind, x, y, size, opts = {}) {
   ctx.translate(x, y);
   ctx.scale(size / 48, size / 48);
   ctx.globalAlpha *= opts.alpha ?? 1;
-  ctx.lineWidth = 1.5;
+  ctx.lineWidth = size >= 60 ? 2.2 : 1.5;
   ctx.lineJoin = "round";
   if (opts.shadow !== false) oval(ctx, 0, 18, 21, 5, "#111622aa");
   if (opts.flip) ctx.scale(-1, 1);
@@ -181,6 +181,7 @@ export function drawUnit(ctx, kind, x, y, size, opts = {}) {
     polygon(ctx, bodies[body], color);
     line(ctx, [[-8,-3],[0,2],[8,-3]], accent, 2);
     line(ctx, [[-6,7],[6,7]], "#222837", 2);
+    ctx.lineWidth = size >= 60 ? 2.2 : 1.5;
     head(ctx, helmet, color, accent);
     equipment(ctx, gear, accent);
   }

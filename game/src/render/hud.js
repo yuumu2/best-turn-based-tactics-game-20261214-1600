@@ -70,10 +70,10 @@ function ring(ctx, x, y, radius, color, fill) {
   ctx.stroke();
 }
 
-function pill(ctx, x, y, w, color) {
+function pill(ctx, x, y, w, color, fill = color, height = 15) {
   ctx.beginPath();
-  ctx.roundRect(x, y, w, 15, 7.5);
-  ctx.fillStyle = palette.ink;
+  ctx.roundRect(x, y, w, height, height / 2);
+  ctx.fillStyle = fill;
   ctx.strokeStyle = color;
   ctx.lineWidth = 1;
   ctx.fill();
@@ -109,7 +109,7 @@ export function drawRail(ctx, view) {
     ring(ctx, point.x, point.y - 8, event.kind === "ECHO" ? 23 : 18, color);
   }
   panel(ctx, 0, 0, CANVAS_WIDTH, RAIL_HEIGHT, palette.ink);
-  label(ctx, "COLLISION RAIL", 22, 17, { size: 12, weight: 800, color: palette.gold });
+  label(ctx, "BELLSTRIKE R2 · COLLISION RAIL", 22, 17, { size: 14, weight: 800, color: palette.gold });
   label(ctx, "ROUND " + state.round + "  /  MAP " + state.map.id + "  /  " + BEATS + "-BEAT RAIL", 1258, 17,
     { size: 11, weight: 700, color: palette.muted, align: "right" });
   for (let beat = 1; beat <= BEATS; beat++) {
@@ -148,10 +148,10 @@ export function drawRail(ctx, view) {
           [x + 20 * Math.cos(angle), 47 + 20 * Math.sin(angle)]], color, 2);
       }
     }
-    ctx.font = "700 11px system-ui, sans-serif";
+    ctx.font = "800 12px system-ui, sans-serif";
     const width = ctx.measureText(event.kind).width + 12;
     pill(ctx, x - width / 2, 75, width, color);
-    label(ctx, event.kind, x, 86, { size: 11, weight: 700, color, align: "center" });
+    label(ctx, event.kind, x, 87, { size: 12, weight: 800, color: "#141922", align: "center" });
   }
   ctx.restore();
   drawBoardBadges(ctx, view);
@@ -175,11 +175,12 @@ function drawBriefing(ctx, view, x, y, w) {
       label(ctx, byAbility.get(id).name, left + 49, top + 68 + 14 * index, { size: 11, align: "center",
         maxWidth: 92, color: alt[hero.id]?.[replacesSlot] === id ? palette.gold : "#dfd8c8" }));
   });
-  label(ctx, "MAP " + state.map.id + ": " + state.map.name.toUpperCase(), x + 16, y + 277,
+  label(ctx, "MAP " + state.map.id + " CONTRACT", x + 16, y + 277,
     { size: 12, weight: 800, color: palette.gold });
   label(ctx, state.map.objective, x + 16, y + 296, { size: 13 });
   if (state.map.mechanics?.includes("bell-quake")) {
-    label(ctx, "BELL-QUAKE: ALL TOKENS +1 AT ROUND START", x + 16, y + 315,
+    pill(ctx, x + 14, y + 303, w - 28, "#dc5069", "#341e2b", 23);
+    label(ctx, "BELL-QUAKE: ALL TOKENS +1 AT ROUND START", x + 24, y + 319,
       { size: 12, weight: 750, color: palette.danger });
   }
   label(ctx, "CAMPAIGN", x + 16, y + 349, { size: 12, weight: 800, color: palette.gold });
@@ -190,7 +191,7 @@ function drawBriefing(ctx, view, x, y, w) {
     panel(ctx, left, top, 62, 27, active ? "#594832" : palette.ink, active ? palette.gold : palette.border);
     const boss = map.roster.some(entry => entry.id === "vesper");
     const mark = view.clearedMaps?.includes(map.id) ? "✓ " : "";
-    label(ctx, mark + map.id, left + (boss ? 12 : 31), top + 18, { size: 11, weight: 750, align: "center" });
+    label(ctx, mark + map.id, left + (boss ? 4 : 31), top + 18, { size: 11, weight: 750, align: boss ? "left" : "center" });
     if (boss) label(ctx, "BOSS", left + 59, top + 18, { size: 11, align: "right", color: palette.gold, weight: 750 });
   });
   panel(ctx, x + 15, y + 473, w - 30, 34, palette.ink);
@@ -213,8 +214,11 @@ export function drawInspector(ctx, view) {
     ctx.restore();
     return;
   }
-  if (!view.phase || view.phase === "BATTLE") label(ctx, "OBJ: " + state.map.objective, x + 16, y + 46,
-    { size: 12, weight: 650, maxWidth: w - 155, color: palette.text });
+  if (!view.phase || view.phase === "BATTLE") {
+    panel(ctx, x + 13, y + 30, w - 150, 24, "#121923", palette.gold);
+    label(ctx, "OBJ: " + state.map.objective, x + 21, y + 47,
+      { size: 14, weight: 800, maxWidth: w - 166, color: "#fff5d5" });
+  }
   if (unit) {
     drawUnit(ctx, unit.archetype, x + 47, y + 77, 54);
     label(ctx, unit.pilot ?? unit.name, x + 86, y + 71, { size: 19, weight: 750 });
@@ -274,8 +278,10 @@ export function drawForecast(ctx, view) {
   const forecast = view.forecast;
   if (forecast) {
     forecastFormula(ctx, forecast, view.focusAttack);
-    label(ctx, (forecast.totalDamage ?? forecast.damage) + " DMG", 1244, 669,
-      { size: 29, weight: 850, align: "right", color: palette.gold });
+    label(ctx, (forecast.totalDamage ?? forecast.damage) + " DMG", 1244, 662,
+      { size: 27, weight: 850, align: "right", color: palette.gold });
+    label(ctx, (forecast.after <= 0 ? "LETHAL · " : "") + forecast.hit + "% HIT", 1244, 678,
+      { size: 12, weight: 800, align: "right", color: forecast.after <= 0 ? palette.danger : palette.text });
   } else {
     label(ctx, view.forecastHint ?? "SHUNT → CRASH / INTERCEPT / ECHO / CLOCKOUT", 32, 664,
       { size: 14, weight: 700, color: palette.gold });
