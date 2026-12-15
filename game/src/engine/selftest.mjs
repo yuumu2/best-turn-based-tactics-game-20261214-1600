@@ -21,13 +21,14 @@ function sheetOne() {
   assert.equal(pyre.team, "enemy");
   assert.equal(acolyte.team, "enemy");
   // If the target token is on the SAME team as the shunted unit, it takes +4 TRUE damage (Echo bucket in the ledger).
-  assert.equal(state.track[5].unitIds[0], pyre.id);
-  assert.equal(state.track[8].unitIds[0], acolyte.id);
-  assert.equal(state.track[7], null);
-  assert.equal(result.damage, 12);
+  assert.equal(state.track[5].unitIds[0], "ironward-1");
+  assert.equal(state.track[9].unitIds[0], acolyte.id);
+  assert.equal(state.track[7].unitIds[0], pyre.id);
+  assert.equal(state.track[8], null);
+  assert.equal(result.damage, 10);
   assert.equal(pyre.hp, 16);
   assert.equal(acolyte.hp, 15);
-  assert.equal(result.text, "10 BASE + 3 HIGH - 1 ARM = 12 DMG (16 -> 4 HP) | SHUNT B5 -> B7 SLIDE | ECHO B8 CHIME-ACOLYTE -4 TRUE (15 -> 11 HP) | THREAT: NONE - PYRE BROKEN");
+  assert.equal(result.text, "10 BASE + 3 HIGH - 3 ARM = 10 DIRECT (22 -> 12 HP) | SHUNT B5 -> B7 CRASH | +6 CRASH = 16 TOTAL DMG (22 -> 6 HP) | ECHO B8 CENSER-PYRE -4 TRUE (10 -> 6 HP)");
   return result.text;
 }
 
@@ -87,6 +88,14 @@ function victoryChecks() {
 }
 
 function landingChecks() {
+  const crash = echoFixture({ right: false });
+  const collision = shunt(crash.state, crash.mover, 1, { actorTeam: "ally" });
+  assert.equal(collision.kind, "CRASH");
+  assert.deepEqual(crash.state.damageEvents.filter(event => event.bucket === "Crash")
+    .map(event => [event.targetId, event.amount]), [[crash.mover.id, 6], [crash.previous.id, 6]]);
+  assert.equal(crash.previous.statuses.Staggered, 1);
+  assert.equal(beatOf(crash.state, crash.previous), 5);
+
   const { state, mover, previous, next } = echoFixture({ right: false });
   const arbalest = find(state, "arbalest");
   place(state, arbalest, 5);
@@ -106,6 +115,15 @@ function landingChecks() {
   assert.equal(stopped.echo, null);
   assert.equal(previous.hp, 22);
   assert.equal(previous.statuses.Jammed, undefined);
+
+  state.track.fill(null);
+  const vanguard = find(state, "vanguard");
+  place(state, arbalest, 6);
+  place(state, vanguard, 4);
+  assert.equal(shunt(state, arbalest, -2, { actorTeam: "ally" }).kind, "FRIENDLY STOP");
+  assert.equal(beatOf(state, arbalest), 5);
+  assert.equal(arbalest.hp, arbalest.maxHp);
+  assert.equal(vanguard.hp, vanguard.maxHp);
 
   state.track.fill(null);
   place(state, mover, 1);
@@ -137,7 +155,8 @@ function modifierChecks() {
   const skill = id => ABILITIES.find(ability => ability.id === id);
   const halberdier = find(state, "halberdier");
   const pyre = find(state, "censer-pyre");
-  Object.assign(halberdier, { x: 9, y: 4 });
+  // Keep both units on the eastern H0 band to isolate the skill's base accuracy.
+  Object.assign(halberdier, { x: 11, y: 5 });
   assert.equal(attackMath(halberdier, skill("pendulum-cleave"), pyre, state).hit, 90);
   const wayfinder = find(state, "wayfinder");
   assert.equal(executeUtility(state, wayfinder, skill("survey-step"), { x: 2, y: 4 }), true);

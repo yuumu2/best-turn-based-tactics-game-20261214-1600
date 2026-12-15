@@ -23,10 +23,11 @@ function drawTile(ctx, tile) {
   const [dark, light, edge] = heights[tile.elevation] ?? heights[1];
   ctx.fillStyle = tile.type === "chasm" ? "#131b24" : (tile.x + tile.y) % 2 ? light : dark;
   ctx.fillRect(x, y, side, side);
-  ctx.fillStyle = "#10182066";
-  ctx.fillRect(x, y + side - 5, side, 5);
+  const depth = tile.elevation === 2 ? 8 : 5;
+  ctx.fillStyle = tile.elevation === 2 ? "#151826a6" : "#10182066";
+  ctx.fillRect(x, y + side - depth, side, depth);
   ctx.fillRect(x + side - 2, y, 2, side);
-  ctx.fillStyle = tile.type === "chasm" ? "#664942" : edge;
+  ctx.fillStyle = tile.type === "chasm" ? "#664942" : tile.elevation === 2 ? "#a99b77" : edge;
   ctx.fillRect(x + 1, y + 1, side - 3, tile.elevation === 2 ? 4 : 2);
   ctx.fillRect(x + 1, y + 3, 1, side - 8);
   const seed = tile.x * 17 + tile.y * 31;
@@ -41,7 +42,7 @@ function drawTile(ctx, tile) {
     ctx.fillRect(x + 5, y + 9, side - 11, side - 16);
     ctx.fillStyle = "#b3826450";
     for (let i = 8; i < side - 8; i += 8) ctx.fillRect(x + i, y + 6, 2, 9 + i % 5);
-  } else {
+  } else if (tile.elevation !== 1) {
     ctx.font = "600 11px monospace";
     ctx.fillStyle = "#eee0bbab";
     ctx.fillText("H" + tile.elevation, x + 5, y + 15);
@@ -60,33 +61,49 @@ function overlay(ctx, tiles, fill, stroke, inset) {
   }
 }
 
-function arrow(ctx, from, to, color, dash = []) {
+function arrow(ctx, from, to, color, dash = [], width = 2, startGap = 18, endGap = 18) {
   if (!from || !to || (from.x === to.x && from.y === to.y)) return;
   const a = tileCenter(from);
   const b = tileCenter(to);
   const angle = Math.atan2(b.y - a.y, b.x - a.x);
   const dx = Math.cos(angle);
   const dy = Math.sin(angle);
-  const end = { x: b.x - dx * 18, y: b.y - dy * 18 };
+  const end = { x: b.x - dx * endGap, y: b.y - dy * endGap };
   ctx.strokeStyle = color;
   ctx.fillStyle = color;
-  ctx.lineWidth = 2;
+  ctx.lineWidth = width;
   ctx.setLineDash(dash);
   ctx.beginPath();
-  ctx.moveTo(a.x + dx * 18, a.y + dy * 18);
+  ctx.moveTo(a.x + dx * startGap, a.y + dy * startGap);
   ctx.lineTo(end.x, end.y);
   ctx.stroke();
   ctx.setLineDash([]);
   ctx.beginPath();
   ctx.moveTo(end.x, end.y);
-  ctx.lineTo(end.x - dx * 9 - dy * 5, end.y - dy * 9 + dx * 5);
-  ctx.lineTo(end.x - dx * 9 + dy * 5, end.y - dy * 9 - dx * 5);
+  const length = width * 2 + 5;
+  const wing = width + 3;
+  ctx.lineTo(end.x - dx * length - dy * wing, end.y - dy * length + dx * wing);
+  ctx.lineTo(end.x - dx * length + dy * wing, end.y - dy * length - dx * wing);
   ctx.closePath();
   ctx.fill();
 }
 
 function drawToken(ctx, unit, selected, targeted) {
   const { x, y } = tileCenter(unit);
+  if (unit.archetype === "vesper") {
+    ctx.beginPath();
+    ctx.arc(x, y - 2, 27, 0, 2 * Math.PI);
+    ctx.strokeStyle = "#ffcf70";
+    ctx.lineWidth = 3;
+    ctx.stroke();
+    ctx.fillStyle = "#ffcf70";
+    ctx.fillRect(x - 20, y - 32, 40, 13);
+    ctx.font = "800 11px system-ui";
+    ctx.textAlign = "center";
+    ctx.fillStyle = "#261e20";
+    ctx.fillText("BOSS", x, y - 22);
+    ctx.textAlign = "left";
+  }
   const accent = unit.team === "ally" ? "#91c7e0" : "#eb8582";
   ctx.fillStyle = "#141c27";
   ctx.strokeStyle = selected ? "#ffda83" : targeted ? "#fb8a78" : accent;
@@ -109,13 +126,72 @@ function drawToken(ctx, unit, selected, targeted) {
   ctx.textAlign = "left";
 }
 
+function drawImpact(ctx, view, units, target) {
+  const actor = units.find(unit => unit.id === view.selectedId);
+  if (!actor || !target) return;
+  const { x, y } = tileCenter(target);
+  ctx.beginPath();
+  for (let i = 0; i < 24; i++) {
+    const angle = Math.PI * i / 12;
+    const radius = i % 2 ? 21 : 33;
+    ctx.lineTo(x + radius * Math.cos(angle), y + radius * Math.sin(angle));
+  }
+  ctx.closePath();
+  ctx.fillStyle = "#ffc14c55";
+  ctx.fill();
+  ctx.lineWidth = 2;
+  ctx.strokeStyle = "#ffda77";
+  ctx.stroke();
+  arrow(ctx, actor, target, "#332225", [], 8, 20, 18);
+  arrow(ctx, actor, target, "#ffda68", [], 5, 20, 18);
+}
+
+const badgeColors = { Direct: "#ffdb74", Crash: "#ff8890", Intercept: "#8ce5fc", Echo: "#ddaaff" };
+
+export function drawBoardBadges(ctx, view) {
+  const badges = view.boardBadges;
+  if (!badges?.length) return;
+  ctx.save();
+  ctx.globalAlpha = 1;
+  ctx.globalCompositeOperation = "source-over";
+  ctx.textBaseline = "alphabetic";
+  const units = view.state.units.filter(unit => unit.hp > 0);
+  const stacks = new Map();
+  const height = 19;
+  const gap = 3;
+  const clearance = 38; // The longest impact rays extend 33px from the tile center.
+  ctx.font = "800 12px system-ui";
+  ctx.textAlign = "center";
+  for (const { unitId, kind, amount } of badges) {
+    const unit = units.find(unit => unit.id === unitId);
+    if (!unit) continue;
+    const point = tileCenter(unit);
+    const index = stacks.get(unitId) ?? 0;
+    stacks.set(unitId, index + 1);
+    const prefix = kind === "Direct" ? "-" : kind.toUpperCase() + (kind === "Echo" ? " -" : " +");
+    const text = prefix + amount;
+    const width = Math.ceil(ctx.measureText(text).width) + 14;
+    const x = Math.max(BOARD_X + width / 2, Math.min(point.x, BOARD_X + BOARD_WIDTH - width / 2));
+    const offset = clearance + index * (height + gap);
+    const y = unit.y === 0 ? point.y + offset : point.y - offset - height;
+    ctx.fillStyle = "#141922";
+    ctx.fillRect(x - width / 2, y, width, height);
+    ctx.strokeStyle = badgeColors[kind] ?? "#f5e7c9";
+    ctx.lineWidth = 1;
+    ctx.strokeRect(x - width / 2, y, width, height);
+    ctx.fillStyle = ctx.strokeStyle;
+    ctx.fillText(text, x, y + 14);
+  }
+  ctx.restore();
+}
+
 /**
  * Shared view: { state, selectedId?, targetId?, ability?, forecast?,
  * overlays?: { move?, range?, danger?, targets? }, gridEffects?, railEvents?,
  * phase?, plan?, relicDraft?, parScore?, roundsUsed? }.
  * state is the engine battle state. Overlays contain {x,y} tiles, and
  * gridEffects contain {kind,from,to} in tile coordinates. Draw the board
- * first, then the HUD, then the debrief when active.
+ * first, then the HUD. drawRail finishes the board with opaque damage badges.
  */
 export function renderFrame(ctx, view) {
   const { state, overlays = {}, gridEffects = [] } = view;
@@ -131,7 +207,17 @@ export function renderFrame(ctx, view) {
   overlay(ctx, overlays.range, "#efc46620", "#eec465a0", 8);
   overlay(ctx, overlays.targets ?? (target ? [target] : []), "#ffd89728", "#ffe3a0", 4);
   const danger = new Map((overlays.danger ?? []).map(tile => [tile.x + "," + tile.y, tile]));
-  overlay(ctx, danger.values(), "#df455332", "#e66979a8", 2);
+  for (const tile of danger.values()) {
+    const { x, y } = origin(tile);
+    ctx.strokeStyle = "#ec6178";
+    ctx.lineWidth = 1.5;
+    ctx.strokeRect(x + 3, y + 3, TILE_SIZE - 6, TILE_SIZE - 6);
+    ctx.fillStyle = "#ff8995";
+    for (const dx of [3, TILE_SIZE - 3]) for (const dy of [3, TILE_SIZE - 3]) {
+      ctx.fillRect(x + dx, y + dy, dx === 3 ? 9 : -9, dy === 3 ? 3 : -3);
+      ctx.fillRect(x + dx, y + dy, dx === 3 ? 3 : -3, dy === 3 ? 9 : -9);
+    }
+  }
   for (const tile of state.grid) {
     if (!["pillar", "brazier", "chimePad"].includes(tile.type)) continue;
     const { x, y } = tileCenter(tile);
@@ -139,7 +225,13 @@ export function renderFrame(ctx, view) {
   }
   for (const intent of state.intents ?? []) {
     if (intent.broken || intent.resolved) continue;
-    arrow(ctx, intent.origin ?? units.find(unit => unit.id === intent.actorId), intent.target, "#f18586c7", [4, 5]);
+    const actor = units.find(unit => unit.id === intent.actorId);
+    if (!actor) continue;
+    const from = intent.origin ?? actor;
+    const moved = from.x !== actor.x || from.y !== actor.y;
+    const color = intent.support ? "#9ce4db" : "#ff8596";
+    if (moved) arrow(ctx, actor, from, color + "83", [3, 4], 1.5, 17, 0);
+    arrow(ctx, from, intent.target, color + "d0", [5, 4], 2, moved ? 0 : 18);
   }
   for (const effect of gridEffects) {
     if (effect.kind === "afterimage") {
@@ -149,6 +241,7 @@ export function renderFrame(ctx, view) {
     }
     arrow(ctx, effect.from, effect.to, effect.kind === "echo" ? "#d5a2ff" : "#ffdc87", effect.kind === "shunt" ? [7, 4] : []);
   }
+  if (view.boardBadges?.length) drawImpact(ctx, view, units, target);
   for (const unit of units) drawToken(ctx, unit, unit.id === view.selectedId, unit.id === view.targetId);
   ctx.restore();
 }

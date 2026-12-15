@@ -20,7 +20,7 @@ function drawScore(ctx, score, inputs) {
     ["Enemies defeated", inputs.defeated + " × 60", score.components.defeated],
     ["Crashes, Intercepts & Echoes", inputs.railEvents + " × 50", score.components.railEvents],
     ["Intents broken", inputs.intentsBroken + " × 40", score.components.intentsBroken],
-    ["Rounds spared", "(" + inputs.par + " − " + inputs.rounds + " + 4) × 60", score.components.roundsSpared],
+    ["Tempo bonus", "(" + inputs.par + " − " + inputs.rounds + " + 4) × 60", score.components.roundsSpared],
     ["Surviving squad", inputs.surviving + " × 75", score.components.surviving],
     ["Gross damage taken", inputs.grossDamageTaken + " × −5", score.components.grossDamageTaken],
   ];
@@ -118,8 +118,13 @@ export function drawDebrief(ctx, view) {
     label(ctx, relic.glyph, rect.x + 22, rect.y + 36, { size: 25, align: "center", color: palette.gold });
     label(ctx, relic.name, rect.x + 46, rect.y + 25, { size: 15, weight: 800 });
     ctx.font = "500 12px system-ui, sans-serif";
-    wrap(ctx, relic.effect, rect.w - 57).forEach((line, i) =>
-      label(ctx, line, rect.x + 46, rect.y + 44 + i * 15, { size: 12, color: palette.muted }));
+    const lines = wrap(ctx, relic.effect, rect.w - 24);
+    if (lines.length > 1 && lines.at(-1).split(" ").length === 1) {
+      const words = lines.at(-2).split(" ");
+      lines[lines.length - 1] = words.splice(-2).join(" ") + " " + lines.at(-1);
+      lines[lines.length - 2] = words.join(" ");
+    }
+    lines.forEach((line, i) => label(ctx, line, rect.x + 12, rect.y + 48 + i * 15, { size: 12, color: palette.muted }));
   }
   const nextMap = view.nextMapName ?? MAPS.find(candidate => candidate.id === map.id + 1)?.name;
   button(ctx, debriefControls.replay, "REPLAY MAP " + map.id, false);

@@ -5,7 +5,12 @@ import { censusFromData } from "./src/config.js";
 import { ABILITIES, CLASSES, LOADOUT } from "./src/data/classes.js";
 import { BOSS, ENEMIES } from "./src/data/enemies.js";
 import { MAPS } from "./src/data/maps.js";
-import { distance } from "./src/engine/grid.js";
+import { distance, isPassable, tileAt, tileKey } from "./src/engine/grid.js";
+import { planIntents } from "./src/engine/ai.js";
+import { battleOverlays, drawBriefing } from "./src/sheets.js";
+import { renderFrame } from "./src/render/board.js";
+import { drawForecast, drawFooter, drawInspector, drawRail } from "./src/render/hud.js";
+import { drawDebrief } from "./src/render/debrief.js";
 import { createBattleState, medalThresholds, parScoreForMap, reconcileLedger, scoreBattle } from "./src/engine/state.js";
 import { beatOf } from "./src/engine/timeline.js";
 import { buildSheet1, buildSheet2, buildSheet3, buildSheet4, createBriefing, sheetBuilders } from "./src/sheets.js";
@@ -30,13 +35,29 @@ for (const build of sheetBuilders) {
 console.log("Census, all 48 loadout abilities, Map 3 base HP (101), and all four sheet builders verified.");
 
 const first = buildSheet1();
-const pyre = first.state.units.find(unit => unit.id === first.targetId);
+const ironward = first.state.units.find(unit => unit.id === first.targetId);
+const pyre = first.state.units.find(unit => unit.archetype === "censer-pyre");
 const acolyte = first.state.units.find(unit => unit.archetype === "chime-acolyte");
-assert.deepEqual([pyre.team, beatOf(first.state, pyre), pyre.hp], ["enemy", 5, 16]);
-assert.deepEqual([acolyte.team, beatOf(first.state, acolyte), acolyte.hp], ["enemy", 8, 15]);
-assert.equal(first.state.track[7], null);
+assert.deepEqual([ironward.id, beatOf(first.state, ironward), ironward.hp], ["ironward-1", 5, 22]);
+assert.deepEqual([pyre.team, beatOf(first.state, pyre), pyre.hp], ["enemy", 7, 16]);
+assert.deepEqual([acolyte.team, beatOf(first.state, acolyte), acolyte.hp], ["enemy", 9, 15]);
+assert.equal(first.state.track[8], null);
+assert.ok(first.state.units.every(unit => unit.hp === unit.maxHp));
+assert.equal(first.state.damageEvents.length, 0);
+assert.equal(first.state.ledger.railEvents, 0);
+assert.deepEqual(first.state.track.slice(1).map(token => token?.unitIds[0] ?? null),
+  ["tick-hound-1", "arbalest", null, "halberdier", "ironward-1", "horologist", "censer-pyre-1",
+    null, "chime-acolyte-1", "ironward-2", "crossbow-sexton-1", "vanguard"]);
+assert.deepEqual(first.forecast.events.map(event => [event.targetId, event.bucket, event.amount]), [
+  [ironward.id, "Direct", 10], [ironward.id, "Crash", 6], [pyre.id, "Crash", 6], [pyre.id, "Echo", 4],
+]);
+assert.deepEqual(first.railEvents.map(event => event.kind), ["SHUNT", "CRASH", "ECHO"]);
+assert.equal(first.railEvents[1].unitId, pyre.id);
+assert.equal(tileAt(first.state.grid, first.state.units.find(unit => unit.id === "arbalest")).type, "terrace");
+assert.ok(tileAt(first.state.grid, ironward).elevation <= 1);
+console.log(first.forecast.text);
 assert.equal(first.state.units.filter(unit => unit.team === "ally" && unit.hp > 0).length, 4);
-assert.equal(first.forecast.text, "10 BASE + 3 HIGH - 1 ARM = 12 DMG (16 -> 4 HP) | SHUNT B5 -> B7 SLIDE | ECHO B8 CHIME-ACOLYTE -4 TRUE (15 -> 11 HP) | THREAT: NONE - PYRE BROKEN");
+assert.equal(first.forecast.text, "10 BASE + 3 HIGH - 3 ARM = 10 DIRECT (22 -> 12 HP) | SHUNT B5 -> B7 CRASH | +6 CRASH = 16 TOTAL DMG (22 -> 6 HP) | ECHO B8 CENSER-PYRE -4 TRUE (10 -> 6 HP)");
 assert.deepEqual(first.state.relics, ["pendulum-boots", "iron-counterweight"]);
 assert.deepEqual(first.railEvents.map(event => event.beat), [5, 7, 8]);
 
@@ -60,6 +81,26 @@ for (const intent of incoming) {
 }
 
 const third = buildSheet3();
+for (const view of [first, second, third]) {
+  const { state } = view;
+  const origins = state.intents.map(intent => tileKey(intent.origin));
+  assert.equal(new Set(origins).size, origins.length);
+  assert.equal(new Set(state.units.map(tileKey)).size, state.units.length);
+  for (const unit of state.units) {
+    const tile = tileAt(state.grid, unit);
+    assert.ok(isPassable(tile) && tile.type !== "chimePad", unit.id + " needs an open tile");
+  }
+}
+assert.equal(new Set([first, second, third].map(view => view.state.grid.map(tile => tile.elevation).join(""))).size, 3);
+assert.ok(tileAt(second.state.grid, bombardier).elevation > tileAt(second.state.grid, hound).elevation);
+assert.deepEqual(second.boardBadges.map(badge => badge.kind), ["Direct", "Intercept"]);
+const supportTest = structuredClone(first.state);
+assert.ok(supportTest.intents.some(intent => intent.name === "Hasten"));
+supportTest.units.find(unit => unit.id === ironward.id).hp--;
+const mend = planIntents(supportTest).find(intent => intent.name === "Mend Bell");
+assert.equal(mend?.targetId, ironward.id);
+supportTest.intents = [mend];
+assert.deepEqual(battleOverlays(supportTest, supportTest.units[0], first.ability).danger, []);
 assert.equal(third.state.map.id, 18);
 assert.equal(third.phase, "BRIEFING");
 assert.deepEqual([2, 8].map(beat => third.state.track[beat].unitIds[0]), ["vesper-1", "vesper-1"]);
@@ -69,6 +110,8 @@ assert.equal(third.state.grid.filter(tile => tile.type === "chimePad").length, 2
 console.log("Sheets 1–3 verified: exact Echo forecast, Ally Intercept and Rail Charge, and Vesper at B2/B8.");
 
 const fourth = buildSheet4();
+assert.deepEqual(first.state.units.filter(unit => unit.team === "ally").map(unit => unit.id),
+  fourth.state.units.filter(unit => unit.team === "ally").map(unit => unit.id));
 const { ledger, units, map, round } = fourth.state;
 assert.deepEqual(Object.values(ledger.damage), [67, 24, 15, 4, 0, 0, 0, 6]);
 assert.equal(ledger.damage.Crash / 12 + ledger.damage.Intercept / 5 + ledger.damage.Echo / 4, ledger.railEvents);
@@ -87,6 +130,59 @@ assert.equal(parScoreForMap(map3), 1450);
 assert.ok(MAPS.every(map => parScoreForMap(map) > 0));
 assert.deepEqual(fourth.relicDraft, ["echo-chamber", "brass-escapement", "chime-resonator"]);
 console.log("Sheet 4 verified: 116 damage, 76/85 squad HP, Platinum 1,305, and +145 to Chrono-S.");
+
+// Exercise the Canvas entry points without writing captures or requiring a browser.
+function renderLabels(view) {
+  const labels = [];
+  const ctx = new Proxy({
+    globalAlpha: 1,
+    fillText(text, x, y) { labels.push({ text, x, y }); },
+    measureText(text) { return { width: String(text).length * 7 }; },
+    createRadialGradient() { return { addColorStop() {} }; },
+  }, { get: (object, key) => object[key] ?? (() => {}) });
+  renderFrame(ctx, view);
+  drawRail(ctx, view);
+  assert.ok(labels.some(label => label.text.endsWith("12-BEAT RAIL")));
+  if (view.boardBadges?.length) {
+    const badges = labels.slice(-view.boardBadges.length);
+    assert.ok(badges.some(label => label.text === "-10"));
+    for (const badge of badges) {
+      assert.ok(badge.y - 14 >= 100 && badge.y + 5 <= 628);
+      for (const other of badges) {
+        if (badge !== other && badge.x === other.x) assert.ok(Math.abs(badge.y - other.y) >= 22);
+      }
+    }
+  }
+  if (view.phase === "BRIEFING") drawBriefing(ctx, view);
+  else {
+    drawInspector(ctx, view);
+    const stripStart = labels.length;
+    drawForecast(ctx, view);
+    if (view.forecast) {
+      const strip = labels.slice(stripStart);
+      for (const clause of view.forecast.text.split(" | ")) {
+        const line = strip.find(label => label.text === clause);
+        assert.ok(line && line.y - 13 >= 635 && line.y + 4 <= 684, clause);
+      }
+    }
+  }
+  drawFooter(ctx, view);
+  if (view.phase === "VICTORY") drawDebrief(ctx, view);
+  const footer = labels.filter(label => label.y >= 689);
+  assert.equal(footer.length, 1);
+  assert.ok(footer[0].text.endsWith(view.hotkeys));
+  return labels.map(label => label.text);
+}
+const [battleLabels, moveLabels, briefingLabels, victoryLabels] = [first, second, third, fourth].map(renderLabels);
+assert.equal(battleLabels.filter(text => text === "CRASH +6").length, 2);
+assert.ok(battleLabels.includes("ECHO -4") && battleLabels.includes("+4 ECHO"));
+assert.ok(moveLabels.includes("INTERCEPT +5"));
+assert.equal(briefingLabels.filter(text => text.startsWith("ALT: ")).length, 16);
+assert.equal(briefingLabels.filter(text => text.startsWith("✓ ")).length, 17);
+assert.equal(briefingLabels.filter(text => text === "BOSS").length, 1 + MAPS.filter(map =>
+  map.roster.some(entry => entry.id === BOSS.id)).length);
+assert.ok(victoryLabels.includes("Tempo bonus"));
+console.log("Terrain, support targeting, reserved origins, rail headers, badge stacks, forecast bounds, briefing markers and single-line footers verified.");
 
 const briefing = createBriefing();
 for (const [i, hero] of CLASSES.entries()) {

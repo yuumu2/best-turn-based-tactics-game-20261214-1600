@@ -93,8 +93,8 @@ function land(state, token, beat, context, depth = 0, origin = context.from) {
     return "SELF-CRASH";
   }
   const mimic = token.team === "enemy" && members(state, occupant).find(unit => unit.mimicPassive);
-  if (occupant.team === token.team && !mimic) {
-    // Friendly collisions stop on the last free Beat before the teammate, with no damage or Jammed.
+  if (context.actorTeam === token.team && occupant.team === token.team && !mimic) {
+    // Only a friendly reposition stops before a teammate. A hostile push into that teammate Crashes.
     const step = Math.sign(origin - beat);
     for (let previous = beat + step; step && previous !== origin + step; previous += step) {
       if (!at(state, previous)) {

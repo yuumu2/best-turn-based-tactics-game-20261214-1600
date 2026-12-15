@@ -2,8 +2,9 @@ import { BEATS, CANVAS_WIDTH, RAIL_HEIGHT, censusFromData } from "../config.js";
 import { MAPS } from "../data/maps.js";
 import { ABILITIES, CLASSES, LOADOUT } from "../data/classes.js";
 import { RELICS } from "../data/relics.js";
-import { tileCenter } from "./board.js";
+import { drawBoardBadges, tileCenter } from "./board.js";
 import { drawUnit } from "./sprites.js";
+import { forecastFormula, railArc } from "./annotations.js";
 
 export const palette = {
   ink: "#161d27", panel: "#232c37", card: "#303a46", border: "#77674c",
@@ -13,15 +14,16 @@ export const palette = {
 const railWidth = (CANVAS_WIDTH - 40) / BEATS;
 const inspector = { x: 829, y: 100, w: 431, h: 528 };
 const byAbility = new Map(ABILITIES.map(ability => [ability.id, ability]));
-const eventColor = kind => kind === "ECHO" ? palette.echo : kind === "CRASH" ? palette.danger : palette.gold;
+const eventColor = kind => ({ ECHO: palette.echo, CRASH: palette.danger, INTERCEPT: palette.ally })[kind] ?? palette.gold;
 const beatX = beat => 20 + (beat - 0.5) * railWidth;
 
-export function label(ctx, value, x, y, { size = 14, color = palette.text, weight = 500, align = "left" } = {}) {
+export function label(ctx, value, x, y, { size = 14, color = palette.text, weight = 500, align = "left", maxWidth } = {}) {
   ctx.font = weight + " " + size + "px system-ui, sans-serif";
   ctx.textAlign = align;
   ctx.textBaseline = "alphabetic";
   ctx.fillStyle = color;
-  ctx.fillText(String(value), x, y);
+  if (maxWidth) ctx.fillText(String(value), x, y, maxWidth);
+  else ctx.fillText(String(value), x, y);
 }
 
 export function panel(ctx, x, y, w, h, fill = palette.panel, edge = palette.border) {
@@ -83,7 +85,8 @@ function forecastEvents(forecast) {
   if (!rail) return [];
   return [
     { beat: rail.from, kind: "SHUNT", unitId: forecast.targetId },
-    { beat: rail.to, kind: rail.kind === "SLIDE" ? "SHUNT" : rail.kind, fromBeat: rail.from, unitId: forecast.targetId },
+    { beat: rail.to, kind: rail.kind === "SLIDE" ? "SHUNT" : rail.kind, fromBeat: rail.from,
+      unitId: ["CRASH", "INTERCEPT"].includes(rail.kind) ? undefined : forecast.targetId },
     ...(rail.echo ? [{ beat: rail.echo.beat, kind: "ECHO", fromBeat: rail.to, unitId: rail.echo.hits[0]?.id }] : []),
   ];
 }
@@ -98,13 +101,15 @@ export function drawRail(ctx, view) {
     const unit = state.units.find(unit => unit.id === (event.unitId ?? state.track[event.beat]?.unitIds[0]) && unit.hp > 0);
     if (!unit) continue;
     const point = tileCenter(unit);
-    const color = event.kind === "ECHO" ? "#dba4fdb0" : "#ddb46e9f";
-    drawPath(ctx, [[beatX(event.beat), 88], [beatX(event.beat), 98], [point.x, 98], [point.x, point.y - 22]], color);
+    const color = eventColor(event.kind);
+    const route = [[beatX(event.beat), 88], [beatX(event.beat), 100], [point.x, 100], [point.x, point.y - 22]];
+    drawPath(ctx, route, "#10161e", 3);
+    drawPath(ctx, route, color, 1.5);
     ring(ctx, point.x, point.y - 8, event.kind === "ECHO" ? 23 : 18, color);
   }
   panel(ctx, 0, 0, CANVAS_WIDTH, RAIL_HEIGHT, palette.ink);
   label(ctx, "COLLISION RAIL", 22, 17, { size: 12, weight: 800, color: palette.gold });
-  label(ctx, "ROUND " + state.round + "  /  MAP " + state.map.id + "  /  SPD ORDER", 1258, 17,
+  label(ctx, "ROUND " + state.round + "  /  MAP " + state.map.id + "  /  " + BEATS + "-BEAT RAIL", 1258, 17,
     { size: 11, weight: 700, color: palette.muted, align: "right" });
   for (let beat = 1; beat <= BEATS; beat++) {
     const x = beatX(beat);
@@ -132,12 +137,7 @@ export function drawRail(ctx, view) {
     const x = beatX(event.beat);
     const color = eventColor(event.kind);
     if (event.fromBeat && event.fromBeat !== event.beat) {
-      const from = beatX(event.fromBeat);
-      const sign = Math.sign(x - from);
-      const end = x - sign * 16;
-      for (let i = 0; i < 3; i++) {
-        drawPath(ctx, [[from + sign * (15 + i * 6), 42 + i * 4], [end - sign * i * 8, 42 + i * 4]], color);
-      }
+      railArc(ctx, beatX(event.fromBeat), x, event.kind);
     }
     if (event.kind === "ECHO") ring(ctx, x, 47, 17, color);
     if (event.kind.includes("CRASH")) {
@@ -153,6 +153,7 @@ export function drawRail(ctx, view) {
     label(ctx, event.kind, x, 86, { size: 11, weight: 700, color, align: "center" });
   }
   ctx.restore();
+  drawBoardBadges(ctx, view);
 }
 
 function drawBriefing(ctx, view, x, y, w) {
@@ -165,13 +166,13 @@ function drawBriefing(ctx, view, x, y, w) {
     const left = x + 15 + (i % 4) * 101;
     const top = y + 77 + Math.floor(i / 4) * 92;
     const active = deployed.has(hero.id);
-    panel(ctx, left, top, 96, 87, palette.card, active ? palette.gold : palette.border);
+    panel(ctx, left, top, 98, 87, palette.card, active ? palette.gold : palette.border);
     drawUnit(ctx, hero.id, left + 48, top + 24, 35);
     if (active) label(ctx, "✓", left + 88, top + 16, { size: 13, align: "right", color: palette.gold });
     label(ctx, hero.name, left + 48, top + 52, { size: 12, weight: 750, align: "center" });
     LOADOUT[hero.id].variants.forEach(({ id, replacesSlot }, index) =>
-      label(ctx, byAbility.get(id).name, left + 48, top + 68 + 14 * index, { size: 11, align: "center",
-        color: alt[hero.id]?.[replacesSlot] === id ? palette.gold : palette.muted }));
+      label(ctx, "ALT: " + byAbility.get(id).name, left + 49, top + 68 + 14 * index, { size: 11, align: "center",
+        maxWidth: 92, color: alt[hero.id]?.[replacesSlot] === id ? palette.gold : palette.muted }));
   });
   label(ctx, "MAP " + state.map.id + ": " + state.map.name.toUpperCase(), x + 16, y + 277,
     { size: 12, weight: 800, color: palette.gold });
@@ -186,7 +187,10 @@ function drawBriefing(ctx, view, x, y, w) {
     const top = y + 360 + Math.floor(i / 6) * 32;
     const active = map.id === state.map.id;
     panel(ctx, left, top, 62, 27, active ? "#594832" : palette.ink, active ? palette.gold : palette.border);
-    label(ctx, map.id, left + 31, top + 18, { size: 12, weight: 750, align: "center" });
+    const boss = map.roster.some(entry => entry.id === "vesper");
+    const mark = view.clearedMaps?.includes(map.id) ? "✓ " : "";
+    label(ctx, mark + map.id, left + (boss ? 15 : 31), top + 18, { size: 11, weight: 750, align: "center" });
+    if (boss) label(ctx, "BOSS", left + 59, top + 18, { size: 11, align: "right", color: palette.gold, weight: 750 });
   });
   panel(ctx, x + 15, y + 473, w - 30, 34, palette.ink);
   label(ctx, view.plan ?? "ENTER  ·  DEPLOY SQUAD", x + w / 2, y + 495,
@@ -246,8 +250,13 @@ export function drawInspector(ctx, view) {
       { size: 11, color: intent.broken ? palette.muted : palette.text, weight: 650 });
   });
   if (state.relics?.length && intents.length < 7) {
-    const held = state.relics.map(id => RELICS.find(relic => relic.id === id)?.name ?? id);
-    label(ctx, "HELD RELICS  ·  " + held.join(" / "), x + 16, y + h - 54, { size: 11, color: palette.gold });
+    const held = RELICS.filter(relic => state.relics.includes(relic.id));
+    const width = (w - 32) / Math.min(held.length, 3);
+    held.slice(0, 3).forEach((relic, i) => {
+      panel(ctx, x + 16 + i * width, y + h - 72, width - 4, 23, palette.ink);
+      label(ctx, relic.glyph + " " + relic.name, x + 23 + i * width, y + h - 56,
+        { size: 12, weight: 700, color: palette.gold, maxWidth: width - 17 });
+    });
   }
   panel(ctx, x + 14, y + h - 42, w - 28, 28, palette.ink);
   label(ctx, view.chaseLine ?? (view.plan ? "PLAN  ·  " + view.plan : state.map.objective), x + 24, y + h - 24,
@@ -261,10 +270,7 @@ export function drawForecast(ctx, view) {
   panel(ctx, 20, 635, CANVAS_WIDTH - 40, 49, palette.ink);
   const forecast = view.forecast;
   if (forecast) {
-    ctx.font = "650 11px system-ui, sans-serif";
-    const lines = wrap(ctx, forecast.text, CANVAS_WIDTH - 221);
-    lines.forEach((line, i) => label(ctx, line, 32, 661 - (lines.length - 1) * 7 + i * 15,
-      { size: 11, weight: 650 }));
+    forecastFormula(ctx, forecast);
     label(ctx, (forecast.totalDamage ?? forecast.damage) + " DMG", 1244, 669,
       { size: 29, weight: 850, align: "right", color: palette.gold });
   } else {
@@ -287,11 +293,6 @@ export function drawFooter(ctx, view) {
   const summary = census + " | " + status;
   const keys = view.hotkeys ? " | " + view.hotkeys : "";
   const style = { size: 11, weight: 750, color: palette.text };
-  ctx.font = "750 11px system-ui, sans-serif";
-  if (ctx.measureText(summary + keys).width <= CANVAS_WIDTH - 40) label(ctx, summary + keys, 20, 708, style);
-  else {
-    label(ctx, summary, 20, 702, style);
-    label(ctx, keys.trimStart(), 20, 715, style);
-  }
+  label(ctx, summary + keys, 20, 708, { ...style, maxWidth: CANVAS_WIDTH - 40 });
   ctx.restore();
 }

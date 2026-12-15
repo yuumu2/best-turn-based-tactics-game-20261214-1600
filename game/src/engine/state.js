@@ -1,7 +1,7 @@
 import { CLASSES, LOADOUT } from "../data/classes.js";
 import { BOSS, ENEMIES } from "../data/enemies.js";
 import { MAPS } from "../data/maps.js";
-import { BEATS } from "../config.js";
+import { BEATS, GRID_COLS, GRID_ROWS } from "../config.js";
 import { createGrid, distance, isPassable, reachable, tileAt, tileKey } from "./grid.js";
 import { bellQuake, slotRound } from "./timeline.js";
 import { planIntents } from "./ai.js";
@@ -91,14 +91,36 @@ function makeUnit(data, id, team, position) {
     maxHp: data.hp, statuses: {}, acted: false, forfeited: false };
 }
 
-// Stage 1 maps provide terrain summaries. These layouts supply deterministic playable tiles.
+function elevationFor(id, x, y) {
+  if (id === 3) {
+    const step = y >= 2 && y <= 4 ? 4 : y === 1 || y === 5 ? 3 : 2;
+    if (x <= step) return 2;
+    return x >= step + 6 ? 0 : 1;
+  }
+  if (id === 5) {
+    const edge = Math.min(x, 11 - x, y, 7 - y);
+    if (edge === 1) return 0;
+    return edge >= 2 && x >= 4 && x <= 7 ? 2 : 1;
+  }
+  const dx = Math.abs(x - 5.5);
+  const dy = Math.abs(y - 3.5);
+  const radius = Math.hypot(dx / 5.5, dy / 3.5);
+  if (radius > 1.12) return 0;
+  const spoke = dx === 0.5 || dy === 0.5 || Math.abs(dx - dy * 1.5) < 0.5;
+  return spoke || (radius > 0.7 && (x + y) % 2 === 0) ? 2 : 1;
+}
+
 function terrainFor(map) {
   const tiles = new Map();
   function set(x, y, type, elevation) {
     tiles.set(tileKey({ x, y }), { x, y, type, elevation });
   }
   const terrain = map.terrain.toLowerCase();
-  for (let x = 3; x <= 8; x++) {
+  if ([3, 5, 18].includes(map.id)) {
+    for (let y = 0; y < GRID_ROWS; y++) {
+      for (let x = 0; x < GRID_COLS; x++) set(x, y, ["canal", "flagstone", "terrace"][elevationFor(map.id, x, y)]);
+    }
+  } else for (let x = 3; x <= 8; x++) {
     if (terrain.includes("h0")) {
       set(x, 1, "canal");
       set(x, 6, "canal");

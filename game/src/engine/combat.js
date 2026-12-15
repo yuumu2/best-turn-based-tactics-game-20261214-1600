@@ -144,10 +144,11 @@ export function forecast(attacker, ability, target, state, options = {}) {
   const source = copy.units.find(unit => unit.id === attacker.id) ?? structuredClone(attacker);
   const destination = copy.units.find(unit => unit.id === target.id) ?? structuredClone(target);
   const result = hitTarget(copy, source, ability, destination, options);
+  // Board badges include collateral and Echo hits. Only primary hits enter the hero numeral.
   const damageComponents = copy.damageEvents.filter(event => event.targetId === target.id && event.bucket !== "Echo");
   const totalDamage = damageComponents.reduce((sum, event) => sum + event.amount, 0);
   const breakdown = { ...result, damageComponents, totalDamage };
-  return { ...breakdown, text: forecastText(breakdown, target) };
+  return { ...breakdown, events: copy.damageEvents, text: forecastText(breakdown, target) };
 }
 
 export function detonateBrazier(state, tile, actorTeam, actor) {
